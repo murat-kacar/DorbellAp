@@ -201,7 +201,7 @@ Bina AP bilgileri değiştirilecekse:
 2. **Modül Etkisi:** Güvenlik ve ağ yalıtımı gereği panelden daire modüllerine uzaktan Wi-Fi şifresi itilmez:
    - Yeni AP'ye **eski SSID ve parola** verilirse mevcut modüller sıfırlama gerektirmeden otomatik bağlanır.
    - Bina SSID veya Wi-Fi parolası kalıcı olarak değiştirildiyse **tüm daire modüllerinin sıfırlanıp (Bölüm 3.5) yeniden eşleştirilmesi (Bölüm 1.3)** gerekir.
-3. **Seri Konsol Alternatifi (UART `115200` baud):** Panelin seri konsolundan kimlik doğrulamalı `doorbell_wifi <yönetici> <ssid> [parola]` komutuyla da bina Wi-Fi bilgileri güncellenebilir.
+3. **Seri Konsol Alternatifi (UART `115200` baud; ESP32-C3'te kartın USB portu):** Panelin seri konsolundan kimlik doğrulamalı `doorbell_wifi <yönetici> <ssid> [parola]` komutuyla da bina Wi-Fi bilgileri güncellenebilir.
 
 ### 3.4. Daire Kaydı Silme
 
@@ -304,7 +304,7 @@ Birden fazla durum aynı anda oluşursa aşağıdaki tablolarda **üst sırada y
 
 ### 4.3. Saha Arıza Teşhis Tablosu
 
-Panelin seri monitörü (`UART0`, `115200` baud) üzerinden tüm modüllerin durum raporları (`rssi`, `ch`, `disconn`, çalışma süresi, son reset nedeni) ve `doorbell_status` çıktısı izlenebilir.
+Panelin seri monitörü (`UART0`, `115200` baud; ESP32-C3'te kartın USB portu) üzerinden tüm modüllerin durum raporları (`rssi`, `ch`, `disconn`, çalışma süresi, son reset nedeni) ve `doorbell_status` çıktısı izlenebilir.
 
 | Belirti | Olası Neden | Çözüm |
 | :--- | :--- | :--- |

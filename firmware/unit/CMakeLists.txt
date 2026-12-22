@@ -16,4 +16,8 @@ if(NOT DEFINED SDKCONFIG)
 endif()
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# One component lock file per target: dependencies.lock is the classic ESP32's
+if(NOT IDF_TARGET STREQUAL "esp32")
+    idf_build_set_property(DEPENDENCIES_LOCK "dependencies.lock.${IDF_TARGET}")
+endif()
 project(doorbell_unit)

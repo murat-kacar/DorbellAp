@@ -20,10 +20,12 @@ from flasher_config import BUILDS_DIR, PROJECT_ROOT, escape_quoted, strip_ansi
 from flasher_images import (
     BURN_CONFIRM_WORD,
     generate_random_digits,
+    image_target,
     inspect_firmware_image,
     read_build_info,
     validate_wifi_credentials,
 )
+from flasher_targets import TARGETS, target_for_chip_name
 
 if TYPE_CHECKING:
     from flasher_gui import DoorbellFlasherApp
@@ -293,6 +295,8 @@ class DeviceCard(ttk.LabelFrame):
         self.port = port
         self.description = description
         self._busy = False
+        self.chip_name: str | None = None  # esptool chip name; None until a probe identified the chip
+        self.target: str | None = None  # flasher_targets key; None = unknown or unsupported chip
         self._monitor_win: SerialMonitorWindow | None = None
 
         # 1. Chip info line
@@ -405,6 +409,13 @@ class DeviceCard(ttk.LabelFrame):
 
         self.refresh_firmware_list()
 
+    def set_chip(self, chip_name: str | None) -> None:
+        """Result of the probe: offer only firmware built for this chip."""
+        self.chip_name = chip_name
+        self.target = target_for_chip_name(chip_name) if chip_name else None
+        if self.winfo_exists():
+            self.refresh_firmware_list()
+
     def set_status(self, text: str, color: str = "#1b7e2b", progress: float | None = None) -> None:
         if not self.winfo_exists():
             return
@@ -458,8 +469,17 @@ class DeviceCard(ttk.LabelFrame):
     def refresh_firmware_list(self) -> None:
         BUILDS_DIR.mkdir(parents=True, exist_ok=True)
         bins = sorted(BUILDS_DIR.glob("*.bin"), key=lambda p: p.stat().st_mtime, reverse=True)
-        names = [b.name for b in bins if (read_build_info(b) or {}).get("profile") in ("production", "burn")]
+        infos = [(b.name, read_build_info(b) or {}) for b in bins]
+        names = [
+            name
+            for name, info in infos
+            if info.get("profile") in ("production", "burn")
+            and (self.chip_name is None or image_target(info) == self.target)
+        ]
         self.fw_cb["values"] = names
+        current = self.fw_var.get()
+        if current and not Path(current).is_absolute() and current not in names:
+            self.fw_var.set("")  # built for another chip (or deleted)
 
         role = self.role_var.get()
         prefix = "panel_" if role == "panel" else "apartment_"
@@ -507,6 +527,14 @@ class DeviceCard(ttk.LabelFrame):
             return
 
         info = read_build_info(fw_path)
+        if self.chip_name and image_target(info or {}) != self.target:
+            image_chip = TARGETS.get(image_target(info or {}))
+            messagebox.showerror(
+                "Wrong Chip",
+                f"'{fw_path.name}' is built for {image_chip.label if image_chip else 'an unknown chip'} but the board "
+                f"on {self.port} is an {self.chip_name}. Nothing was flashed.",
+            )
+            return
         if info and info.get("profile") == "burn":
             self._start_burn(fw_path, info)
             return
@@ -521,7 +549,7 @@ class DeviceCard(ttk.LabelFrame):
         if detected_role is None:
             messagebox.showerror(
                 "Unsupported Firmware Image",
-                f"'{fw_path.name}' is not a complete image built by this flasher (bootloader @0x1000, partition "
+                f"'{fw_path.name}' is not a complete image built by this flasher (bootloader, partition "
                 "table, factory app and the build-info file next to it; rebuild older images). Flash erases the "
                 "whole chip, so only complete images are accepted. Nothing was flashed.",
             )

@@ -128,10 +128,16 @@ esp_err_t panel_console_init(void)
     repl_config.prompt = "panel> ";
     repl_config.max_cmdline_length = 256;
 
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    /* Boards whose USB connector is the chip's own USB port (ESP32-C3 Super Mini, sdkconfig.defaults.esp32c3) */
+    esp_console_dev_usb_serial_jtag_config_t hw_config = ESP_CONSOLE_DEV_USB_SERIAL_JTAG_CONFIG_DEFAULT();
+    esp_err_t err = esp_console_new_repl_usb_serial_jtag(&hw_config, &repl_config, &repl);
+#else
     esp_console_dev_uart_config_t hw_config = ESP_CONSOLE_DEV_UART_CONFIG_DEFAULT();
     esp_err_t err = esp_console_new_repl_uart(&hw_config, &repl_config, &repl);
+#endif
     if (err != ESP_OK) {
-        ESP_LOGW(TAG, "Console UART REPL init skipped: %s", esp_err_to_name(err));
+        ESP_LOGW(TAG, "Console REPL init skipped: %s", esp_err_to_name(err));
         return err;
     }
 

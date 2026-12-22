@@ -13,50 +13,72 @@ menu "Doorbell panel"
 
     endmenu
 
-    menu "GPIO (Classic ESP32)"
+    # Per-target pins: classic ESP32 board, and the ESP32-C3 Super Mini (GPIO 0-10, 20, 21 on its headers; 2, 8, 9 are
+    # strapping pins, 21 prints the ROM boot log, 18/19 are the USB port)
+    menu "GPIO"
 
         config DOORBELL_PANEL_GPIO_ROW0
             int "Keypad row 0 GPIO"
+            range 0 21 if IDF_TARGET_ESP32C3
             range 0 33
+            default 0 if IDF_TARGET_ESP32C3
             default 13
         config DOORBELL_PANEL_GPIO_ROW1
             int "Keypad row 1 GPIO"
+            range 0 21 if IDF_TARGET_ESP32C3
             range 0 33
+            default 1 if IDF_TARGET_ESP32C3
             default 14
         config DOORBELL_PANEL_GPIO_ROW2
             int "Keypad row 2 GPIO"
+            range 0 21 if IDF_TARGET_ESP32C3
             range 0 33
+            default 3 if IDF_TARGET_ESP32C3
             default 27
         config DOORBELL_PANEL_GPIO_ROW3
             int "Keypad row 3 GPIO"
+            range 0 21 if IDF_TARGET_ESP32C3
             range 0 33
+            default 4 if IDF_TARGET_ESP32C3
             default 26
         config DOORBELL_PANEL_GPIO_COL0
             int "Keypad column 0 GPIO"
+            range 0 21 if IDF_TARGET_ESP32C3
             range 0 39
+            default 5 if IDF_TARGET_ESP32C3
             default 25
         config DOORBELL_PANEL_GPIO_COL1
             int "Keypad column 1 GPIO"
+            range 0 21 if IDF_TARGET_ESP32C3
             range 0 39
+            default 6 if IDF_TARGET_ESP32C3
             default 33
         config DOORBELL_PANEL_GPIO_COL2
             int "Keypad column 2 GPIO"
+            range 0 21 if IDF_TARGET_ESP32C3
             range 0 39
+            default 7 if IDF_TARGET_ESP32C3
             default 32
         config DOORBELL_PANEL_GPIO_DOOR_RELAY
             int "Door relay GPIO"
+            range 0 21 if IDF_TARGET_ESP32C3
             range 0 33
+            default 10 if IDF_TARGET_ESP32C3
             default 23
         config DOORBELL_PANEL_DOOR_RELAY_ACTIVE_LOW
             bool "Door relay is driven LOW to open"
             default y
         config DOORBELL_PANEL_GPIO_STATUS_LED
             int "Status LED GPIO"
+            range 0 21 if IDF_TARGET_ESP32C3
             range 0 33
+            default 8 if IDF_TARGET_ESP32C3
             default 2
         config DOORBELL_PANEL_GPIO_RESET_BTN
             int "Hidden factory reset button GPIO"
+            range 0 21 if IDF_TARGET_ESP32C3
             range 0 39
+            default 20 if IDF_TARGET_ESP32C3
             default 19
         config DOORBELL_PANEL_RESET_BTN_ACTIVE_LOW
             bool "Factory reset button pulls the GPIO LOW"

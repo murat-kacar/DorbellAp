@@ -74,9 +74,11 @@ Normative companion specifications:
     headers are private in Mbed TLS 4.1 and MUST NOT be included).
   - Pinned Official Components: `espressif/button` (`^4.2.3`), `espressif/led_indicator` (`^2.1.2`), locked via
     `dependencies.lock`.
-  - Target SoC: Classic **ESP32** (`IDF_TARGET_ESP32`). Default GPIO assignments in `yapilandirma-ayarlari.md` are
-    specific to classic ESP32; porting to `ESP32-C3` or `ESP32-S3` requires per-target Kconfig GPIO defaults
-    and `GPIO_IS_VALID_OUTPUT_GPIO()` compile/boot checks.
+  - Target SoCs: classic **ESP32** (`esp32`) and **ESP32-C3 Super Mini** (`esp32c3`, Production profile only; Burn is
+    classic ESP32 only). Both run the same source and protocol. What differs per chip: Kconfig GPIO / LED polarity
+    defaults and ranges (`if IDF_TARGET_ESP32C3`), `firmware/sdkconfig.defaults.esp32c3` (console on USB Serial/JTAG),
+    `DOORBELL_GPIO_USABLE()` (compile-time pin check), `dependencies.lock.esp32c3`, the build directory
+    `build_esp32c3/`, and the flasher's `flasher_targets.py`. Another chip needs an entry in each of these.
   - Repository layout:
     - `firmware/panel` — Building entrance panel (door station)
     - `firmware/unit` — Apartment module (indoor unit)
@@ -99,10 +101,10 @@ Normative companion specifications:
       `.github/workflows/ci.yml` builds both firmwares (Production and Burn, the latter signed and verified by
       `tools/check_burn_build.py` through the flasher's own signing code), builds and runs these tests, checks C
       formatting (astyle) and runs the Python checks (`tools/verify_protocol_vectors.py`, ruff)
-    - `flasher/` — Tk flasher: `flasher_gui.py` (entry point, form, validation), `flasher_config.py` (paths, GPIO
-      rules, form generated from the shared and the role `Kconfig.projbuild`), `flasher_build.py`,
-      `flasher_device.py` (detect, Flash, Burn, Scan), `flasher_images.py` (image / partition / NVS helpers, Burn
-      signing shared with CI), `flasher_widgets.py`, `flasher_env.py` (ESP-IDF Python re-launch)
+    - `flasher/` — Tk flasher: `flasher_gui.py` (entry point, form, validation), `flasher_targets.py` (supported chips:
+      GPIO rules, bootloader offset, image chip id, build directory), `flasher_config.py` (paths, form generated from
+      the shared and the role `Kconfig.projbuild`), `flasher_build.py`, `flasher_device.py` (detect, Flash,
+      Burn, Scan), `flasher_images.py` (image / partition / NVS helpers, Burn signing shared with CI), `flasher_widgets.py`, `flasher_env.py` (ESP-IDF Python re-launch)
 - **Offline Operation & Partition Table:** No internet connectivity and no OTA updates ([ADR 0013](docs/adr/0013-offline-operation-no-ota.md)). Uses the single
   `factory` application partition table on a 2 MB flash.
 - **Normal Operating Mode & STA Reconnect Policy:**
@@ -177,8 +179,8 @@ Normative companion specifications:
      panel fails closed until provisioned by the flasher. Every Flash therefore also deletes registrations and pairing
      state. There is no separate NVS-only flash, reset or erase action in the GUI.
    - On its first boot after provisioning, the panel snapshots the flashed codes and Wi-Fi into a `factory_wifi`
-     record. Holding the hidden reset button (panel GPIO 19, 10–60 s) restores codes, portal password and building
-     Wi-Fi from that snapshot, clears the lockout and erases every apartment registration — on Production and Burn
+     record. Holding the hidden reset button (panel GPIO 19, ESP32-C3: GPIO 20; 10–60 s) restores codes, portal
+     password and building Wi-Fi from that snapshot, clears the lockout and erases every apartment registration — on Production and Burn
      alike. If the snapshot is missing, the reset is refused and the error LED shows.
 
 ---
@@ -268,8 +270,8 @@ Normative companion specifications:
 
 - **No Buzzer Hardware:** Neither the panel nor the apartment module has a buzzer.
 - **Door & Bell Relay Boot-Safe Initialization:**
-  - Before calling `gpio_config()` on the door relay (GPIO 23) or bell relay (GPIO 4), explicitly write the inactive
-    output level via `gpio_set_level()` so the relay never glitches active during boot or brownout reset.
+  - Before calling `gpio_config()` on the door relay (GPIO 23) or bell relay (GPIO 4; both GPIO 10 on
+    ESP32-C3), explicitly write the inactive output level via `gpio_set_level()` so the relay never glitches active during boot or brownout reset.
   - Relay de-energize (`500 ms` default) is driven by a dedicated one-shot `esp_timer` plus an independent safety clamp
     checked in the TWDT-monitored main loop so a single callback hang cannot leave the door unlocked.
 - **Timebase & Compile-Time Validation:**
@@ -301,8 +303,8 @@ Normative companion specifications:
      key scheme, `CONFIG_ESP32_REV_MIN_3`) and the partition table `firmware/partitions_burn.csv` (table at
      `0x10000`, `nvs`, encrypted `nvs_keys`, factory app at `0x20000`). It builds in `firmware/<role>/build_burn/`
      and never touches the Production build state. ADR 0015.
-  7. The flasher never edits an `sdkconfig`: each profile builds in its own directory (`build/`, `build_burn/`)
-     with the standard ESP-IDF layering `SDKCONFIG_DEFAULTS="firmware/sdkconfig.defaults;<build>/sdkconfig.flasher
+  7. The flasher never edits an `sdkconfig`: each profile / chip builds in its own directory (`build/`, `build_burn/`,
+     `build_esp32c3/`) with the standard ESP-IDF layering `SDKCONFIG_DEFAULTS="firmware/sdkconfig.defaults;<build>/sdkconfig.flasher
      [;firmware/sdkconfig.burn]"` (`sdkconfig.flasher` = the GUI settings), exactly as CI builds. The `sdkconfig` is
      regenerated whenever a layer changed (content hash) and kept otherwise, so unchanged builds stay incremental.
      Image offsets and flash settings come from the build's `flasher_args.json` (recorded in the image's build-info
@@ -329,7 +331,7 @@ Finalized product-level and security-scope architecture decisions:
      re-sends `OPEN_DOOR_REQ` echoing the challenge within the same button press (`docs/protocol.md` §3.1). This
      eliminates both post-reboot replay and withheld-packet replay with zero NVS wear.
 4. **Two-Device Hardware Scope & Unique Factory Codes (Accepted Physical Scope):**
-   - The two-device hardware architecture (door relay on Panel GPIO 23, hidden factory-reset button on Panel GPIO 19, no
+   - The two-device hardware architecture (door relay and hidden factory-reset button on the panel, no
      third indoor relay controller or tamper switch GPIO) is fixed and recorded as an accepted physical enclosure
      boundary. Factory user and admin codes printed on each panel's label MUST be generated randomly per device during
      initial factory provisioning (never a shared static code across devices).

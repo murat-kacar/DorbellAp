@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa, utils
 
 # flasher_env (stdlib only), not flasher_config: importing this module must not need esp_kconfiglib (CI Python checks)
 from flasher_env import PROJECT_ROOT
+from flasher_targets import DEFAULT_TARGET, TARGETS
 
 PANEL_CFG_MAGIC = 0x44425043  # 'DBPC'
 PANEL_CFG_BLOB_VERSION = 1
@@ -97,10 +98,28 @@ def validate_wifi_credentials(ssid: str, pw: str, *, allow_empty_ssid: bool) -> 
     return None
 
 
+def image_target(info: dict[str, Any]) -> str:
+    """Chip a flasher build is for, from its build info. Builds older than the ESP32-C3 support have no "chip"."""
+    return str(info.get("chip", DEFAULT_TARGET))
+
+
+def check_image_chip(data: bytes, app_off: int, target: str) -> None:
+    """Raise ValueError unless the bootloader and app headers in a complete image are for @p target."""
+    if target not in TARGETS:
+        raise ValueError(f"unsupported chip '{target}' in the build info")
+    chip = TARGETS[target]
+    for what, off in (("bootloader", chip.bootloader_offset), ("app", app_off)):
+        if len(data) < off + 24 or data[off] != 0xE9:
+            raise ValueError(f"image does not contain a {what} at 0x{off:x}")
+        (chip_id,) = struct.unpack_from("<H", data, off + 12)  # esp_image_header_t.chip_id
+        if chip_id != chip.image_chip_id:
+            raise ValueError(f"the {what} is not built for {chip.label} (chip id {chip_id})")
+
+
 def inspect_firmware_image(bin_path: Path) -> str | None:
-    """Role ("panel", "apartment" or "unknown") of a complete flasher image (bootloader @0x1000, the partition table
-    at the build's offset, the factory app where that table puts it), or None if the file is not such an image. The
-    role comes from esp_app_desc_t."""
+    """Role ("panel", "apartment" or "unknown") of a complete flasher image (bootloader at the chip's ROM offset, the
+    partition table at the build's offset, the factory app where that table puts it), or None if the file is not such an
+    image for the chip its build info names. The role comes from esp_app_desc_t."""
     try:
         data = bin_path.read_bytes()
     except OSError:
@@ -109,15 +128,14 @@ def inspect_firmware_image(bin_path: Path) -> str | None:
     if "partition_table_offset" not in info:
         return None  # not a build of this flasher (no sidecar with the layout)
     pt_off = int(info["partition_table_offset"])
-    if len(data) <= pt_off + 0xC00 or data[0x1000] != 0xE9 or data[pt_off : pt_off + 2] != _PT_MAGIC:
+    if len(data) <= pt_off + 0xC00 or data[pt_off : pt_off + 2] != _PT_MAGIC:
         return None
     try:
         app_off = production_layout_from_partition_table(parse_partition_table(data[pt_off : pt_off + 0xC00]))[
             "app_offset"
         ]
+        check_image_chip(data, app_off, image_target(info))
     except ValueError:
-        return None
-    if len(data) <= app_off + 0x100 or data[app_off] != 0xE9:
         return None
     desc_off = app_off + 0x20  # esp_app_desc_t; magic 0xABCD5432 (little-endian)
     if len(data) >= desc_off + 0x50 and struct.unpack_from("<I", data, desc_off)[0] == 0xABCD5432:
@@ -271,10 +289,14 @@ def read_flasher_args(build_dir: Path) -> dict[str, Any]:
 
 
 def merge_bin_cmd(
-    python_exe: str, out_path: Path, flash_settings: dict[str, str], images: list[tuple[int, Path]]
+    python_exe: str,
+    out_path: Path,
+    flash_settings: dict[str, str],
+    images: list[tuple[int, Path]],
+    chip: str = DEFAULT_TARGET,
 ) -> list[str]:
     """esptool merge-bin command for @p images; flash_settings "keep" leaves signed image headers untouched."""
-    cmd = [python_exe, "-m", "esptool", "--chip", "esp32", "merge-bin", "-o", str(out_path)]
+    cmd = [python_exe, "-m", "esptool", "--chip", chip, "merge-bin", "-o", str(out_path)]
     for opt in ("flash_mode", "flash_freq", "flash_size"):
         cmd += [f"--{opt.replace('_', '-')}", flash_settings[opt]]
     for offset, path in images:

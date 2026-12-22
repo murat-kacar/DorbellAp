@@ -4,8 +4,9 @@ DorbellAp — Customization, Build, Detection, and Flashing GUI.
 
 Provides a two-column desktop interface:
 - Left column ("Customization and build"):
-  1. Profile selection: Production (-Os, unlocked) or Burn (-Os + Secure Boot v2 + release
-     flash encryption + NVS encryption, irreversible per chip - ADR 0015)
+  1. Board selection (ESP32 or ESP32-C3 Super Mini; set automatically by Detect: pins, defaults and GPIO rules
+     follow the connected chip) and profile selection: Production (-Os, unlocked) or Burn (ESP32 only: -Os + Secure
+     Boot v2 + release flash encryption + NVS encryption, irreversible per chip - ADR 0015)
   2. Role selection (Panel vs Apartment)
   3. Scrollable Kconfig parameter editor with hover tooltips, range checks, and GPIO conflict validation
   4. One-click incremental ESP-IDF build + esptool merge-bin outputting a single
@@ -42,19 +43,16 @@ from tkinter import messagebox, ttk
 
 from flasher_build import BuildMixin
 from flasher_config import (
-    APARTMENT_PARAMS,
     BUILDS_DIR,
-    ESP32_INPUT_ONLY_GPIOS,
-    ESP32_VALID_GPIOS,
-    ESP32_VALID_OUTPUT_GPIOS,
+    FW_DIRS,
     INTEROP_KCONFIG_KEYS,
-    PANEL_FW_DIR,
-    PANEL_PARAMS,
-    UNIT_FW_DIR,
+    PARAMS,
     ParamSpec,
+    is_board_setting,
     unescape_quoted,
 )
 from flasher_device import DeviceMixin
+from flasher_targets import DEFAULT_TARGET, TARGETS
 from flasher_widgets import DeviceCard, ToolTip
 
 
@@ -75,9 +73,8 @@ class DoorbellFlasherApp(BuildMixin, DeviceMixin):
         self._device_cards: list[DeviceCard] = []
         self._idf_export_vars: dict[str, str] | None = None  # ESP-IDF activation env, queried on first build
 
-        # Store Tkinter variables for Panel and Apartment Kconfig parameters
-        self.panel_vars: dict[str, tk.Variable] = {}
-        self.unit_vars: dict[str, tk.Variable] = {}
+        # (target, role) -> Kconfig parameter name -> Tk variable
+        self.param_vars: dict[tuple[str, str], dict[str, tk.Variable]] = {}
         self._init_param_vars()
 
         self._build_layout()
@@ -89,30 +86,30 @@ class DoorbellFlasherApp(BuildMixin, DeviceMixin):
         self.root.after(250, self.detect_ports)
 
     def _init_param_vars(self) -> None:
-        for spec in PANEL_PARAMS:
-            if spec.kind == "bool":
-                self.panel_vars[spec.kconfig] = tk.BooleanVar(value=bool(spec.default))
-            else:
-                self.panel_vars[spec.kconfig] = tk.StringVar(value=str(spec.default))
+        """One Tk variable per setting and role. Board settings (pins, polarity) have one per chip; all other settings
+        share theirs between the chips, so a panel and modules on different chips keep matching values."""
+        common: dict[tuple[str, str], tk.Variable] = {}
+        for (target, role), specs in PARAMS.items():
+            vars_map = self.param_vars[target, role] = {}
+            for spec in specs:
+                var = None if is_board_setting(spec) else common.get((role, spec.kconfig))
+                if var is None:
+                    var = (
+                        tk.BooleanVar(value=bool(spec.default))
+                        if spec.kind == "bool"
+                        else tk.StringVar(value=str(spec.default))
+                    )
+                    if not is_board_setting(spec):
+                        common[role, spec.kconfig] = var
+                vars_map[spec.kconfig] = var
 
-        for spec in APARTMENT_PARAMS:
-            if spec.kind == "bool":
-                self.unit_vars[spec.kconfig] = tk.BooleanVar(value=bool(spec.default))
-            else:
-                self.unit_vars[spec.kconfig] = tk.StringVar(value=str(spec.default))
-
-        # Start from the newest built sdkconfig (Production build/ or Burn build_burn/) so settings from either profile
-        # are restored on startup.
-        for fw_dir, specs, vars_map in (
-            (PANEL_FW_DIR, PANEL_PARAMS, self.panel_vars),
-            (UNIT_FW_DIR, APARTMENT_PARAMS, self.unit_vars),
-        ):
-            candidates = [
-                p for p in (fw_dir / "build" / "sdkconfig", fw_dir / "build_burn" / "sdkconfig") if p.is_file()
-            ]
-            if candidates:
-                newest = max(candidates, key=lambda p: p.stat().st_mtime)
-                self._load_existing_sdkconfig(newest, specs, vars_map)
+        # Restore the last built settings, oldest build first: each chip gets its own pins and the newest build of any
+        # chip or profile decides the common settings.
+        for role, fw_dir in FW_DIRS.items():
+            builds = [(fw_dir / t.build_dir / "sdkconfig", t.key) for t in TARGETS.values()]
+            builds.append((fw_dir / "build_burn" / "sdkconfig", DEFAULT_TARGET))
+            for path, target in sorted((b for b in builds if b[0].is_file()), key=lambda b: b[0].stat().st_mtime):
+                self._load_existing_sdkconfig(path, PARAMS[target, role], self.param_vars[target, role])
 
     @staticmethod
     def _load_existing_sdkconfig(
@@ -148,14 +145,14 @@ class DoorbellFlasherApp(BuildMixin, DeviceMixin):
 
     def get_configured_admin_len(self) -> int:
         try:
-            v = int(str(self.panel_vars["DOORBELL_PANEL_ADMIN_CODE_LEN"].get()).strip())
+            v = int(str(self.param_vars[DEFAULT_TARGET, "panel"]["DOORBELL_PANEL_ADMIN_CODE_LEN"].get()).strip())
             return v if 8 <= v <= 10 else 8
         except ValueError:
             return 8
 
     def get_configured_user_len(self) -> int:
         try:
-            v = int(str(self.panel_vars["DOORBELL_PANEL_USER_CODE_LEN"].get()).strip())
+            v = int(str(self.param_vars[DEFAULT_TARGET, "panel"]["DOORBELL_PANEL_USER_CODE_LEN"].get()).strip())
             return v if 4 <= v <= 8 else 4
         except ValueError:
             return 4
@@ -182,9 +179,22 @@ class DoorbellFlasherApp(BuildMixin, DeviceMixin):
         lbl_left_hdr = ttk.Label(left_col, text="Customization and build", font=("Segoe UI", 13, "bold"))
         lbl_left_hdr.grid(row=0, column=0, sticky="w", pady=(0, 8))
 
-        # 1. Profile
-        prof_box = ttk.LabelFrame(left_col, text="1. Profile", padding=(10, 6))
+        # 1. Board and profile
+        prof_box = ttk.LabelFrame(left_col, text="1. Board and profile", padding=(10, 6))
         prof_box.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+
+        self.target_var = tk.StringVar(value=DEFAULT_TARGET)
+        board_row = ttk.Frame(prof_box)
+        board_row.pack(anchor=tk.W, pady=(0, 4))
+        ttk.Label(board_row, text="Board (set by Detect):").pack(side=tk.LEFT, padx=(0, 8))
+        for chip in TARGETS.values():
+            ttk.Radiobutton(
+                board_row,
+                text=chip.label,
+                variable=self.target_var,
+                value=chip.key,
+                command=self._on_target_changed,
+            ).pack(side=tk.LEFT, padx=(0, 14))
 
         self.profile_var = tk.StringVar(value="prod")
         ttk.Radiobutton(
@@ -193,12 +203,13 @@ class DoorbellFlasherApp(BuildMixin, DeviceMixin):
             variable=self.profile_var,
             value="prod",
         ).pack(anchor=tk.W)
-        ttk.Radiobutton(
+        self.burn_radio = ttk.Radiobutton(
             prof_box,
             text="Burn (Production + Secure Boot v2 + flash/NVS encryption - IRREVERSIBLE)",
             variable=self.profile_var,
             value="burn",
-        ).pack(anchor=tk.W, pady=(2, 2))
+        )
+        self.burn_radio.pack(anchor=tk.W, pady=(2, 2))
         self.profile_hint_lbl = tk.Label(prof_box, fg="#666666", font=("Segoe UI", 8), justify=tk.LEFT)
         self.profile_hint_lbl.pack(anchor=tk.W)
 
@@ -339,16 +350,32 @@ class DoorbellFlasherApp(BuildMixin, DeviceMixin):
     def _unbind_mousewheel(self, canvas: tk.Canvas) -> None:
         canvas.unbind_all("<MouseWheel>")
 
+    def select_target(self, target: str) -> None:
+        """Switch the form and the next build to @p target (called after Detect)."""
+        if target == self.target_var.get():
+            return
+        self.target_var.set(target)
+        self._on_target_changed()
+        self.log(f"[Config] Board type {TARGETS[target].label}: pins and defaults selected.\n")
+
+    def _on_target_changed(self) -> None:
+        burn_ok = TARGETS[self.target_var.get()].burn_supported
+        if not burn_ok:
+            self.profile_var.set("prod")
+        self.burn_radio.configure(state=tk.NORMAL if burn_ok else tk.DISABLED)
+        self._populate_config_panel()
+
     def _populate_config_panel(self) -> None:
         for child in self.cfg_inner.winfo_children():
             child.destroy()
 
         role = self.build_role_var.get()
         is_panel = role == "panel"
-        specs = PANEL_PARAMS if is_panel else APARTMENT_PARAMS
-        vars_map = self.panel_vars if is_panel else self.unit_vars
+        chip = TARGETS[self.target_var.get()]
+        specs = PARAMS[chip.key, role]
+        vars_map = self.param_vars[chip.key, role]
 
-        role_title = "Doorbell panel" if is_panel else "Doorbell apartment module"
+        role_title = f"{'Doorbell panel' if is_panel else 'Doorbell apartment module'} - {chip.label}"
         ttk.Label(self.cfg_inner, text=role_title, font=("Segoe UI", 10, "bold")).grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 6)
         )
@@ -372,7 +399,7 @@ class DoorbellFlasherApp(BuildMixin, DeviceMixin):
                 if current_section.startswith("GPIO"):
                     note = tk.Label(
                         self.cfg_inner,
-                        text="ESP32: GPIO 6-11 are used by flash; GPIO 34-39 are input-only without pull-ups.",
+                        text=chip.gpio_note,
                         fg="#666666",
                         justify=tk.LEFT,
                         anchor="w",
@@ -406,17 +433,19 @@ class DoorbellFlasherApp(BuildMixin, DeviceMixin):
 
     def _reset_current_role_defaults(self) -> None:
         role = self.build_role_var.get()
-        specs = PANEL_PARAMS if role == "panel" else APARTMENT_PARAMS
-        vars_map = self.panel_vars if role == "panel" else self.unit_vars
+        target = self.target_var.get()
+        specs = PARAMS[target, role]
+        vars_map = self.param_vars[target, role]
         for spec in specs:
             vars_map[spec.kconfig].set(spec.default if spec.kind == "bool" else str(spec.default))
-        self.log(f"[Config] Restored factory Kconfig defaults for {role}.\n")
+        self.log(f"[Config] Restored factory Kconfig defaults for {role} ({TARGETS[target].label}).\n")
 
     def _validate_config(self, role: str) -> dict[str, Any] | None:
         """Validate all parameters and cross-parameter rules before invoking idf.py build."""
         is_panel = role == "panel"
-        specs = PANEL_PARAMS if is_panel else APARTMENT_PARAMS
-        vars_map = self.panel_vars if is_panel else self.unit_vars
+        chip = TARGETS[self.target_var.get()]
+        specs = PARAMS[chip.key, role]
+        vars_map = self.param_vars[chip.key, role]
 
         parsed: dict[str, Any] = {}
         used_gpios: dict[int, str] = {}
@@ -443,17 +472,16 @@ class DoorbellFlasherApp(BuildMixin, DeviceMixin):
                         f"'{spec.label}' ({iv}) exceeds maximum {spec.max_val}.",
                     )
                     return None
-                if spec.is_gpio_output and iv not in ESP32_VALID_OUTPUT_GPIOS:
+                if spec.is_gpio_output and iv not in chip.output_gpios:
                     messagebox.showerror(
-                        "Invalid ESP32 Output GPIO",
-                        f"'{spec.label}' (GPIO {iv}) is not a valid output GPIO on classic ESP32.\n"
-                        "Avoid flash pins 6-11 and input-only pins 34-39.",
+                        "Invalid Output GPIO",
+                        f"'{spec.label}' (GPIO {iv}) is not a valid output GPIO on {chip.label}.\n{chip.gpio_note}",
                     )
                     return None
-                if spec.is_gpio_input and iv not in ESP32_VALID_GPIOS:
+                if spec.is_gpio_input and iv not in chip.valid_gpios:
                     messagebox.showerror(
-                        "Invalid ESP32 Input GPIO",
-                        f"'{spec.label}' (GPIO {iv}) is not a valid GPIO on classic ESP32.\nAvoid flash pins 6-11.",
+                        "Invalid Input GPIO",
+                        f"'{spec.label}' (GPIO {iv}) is not a valid GPIO on {chip.label}.\n{chip.gpio_note}",
                     )
                     return None
                 if spec.is_gpio_output or spec.is_gpio_input:
@@ -478,7 +506,7 @@ class DoorbellFlasherApp(BuildMixin, DeviceMixin):
         # Settings both ends of the link depend on must be identical in the panel and apartment builds: a mismatched
         # UDP port or ACK/pairing timing breaks communication, and heartbeats disabled only on the modules would make
         # the panel's silence restart reboot it periodically.
-        other_vars = self.unit_vars if is_panel else self.panel_vars
+        other_vars = self.param_vars[chip.key, "apartment" if is_panel else "panel"]
         other_name = "Apartment" if is_panel else "Panel"
         for key in INTEROP_KCONFIG_KEYS:
             other_raw = other_vars[key].get()
@@ -560,7 +588,7 @@ class DoorbellFlasherApp(BuildMixin, DeviceMixin):
                 return None
             if (
                 parsed["DOORBELL_PANEL_RESET_BTN_INTERNAL_PULL"]
-                and parsed["DOORBELL_PANEL_GPIO_RESET_BTN"] in ESP32_INPUT_ONLY_GPIOS
+                and parsed["DOORBELL_PANEL_GPIO_RESET_BTN"] in chip.input_only_gpios
             ):
                 messagebox.showerror(
                     "Validation Error",
@@ -571,7 +599,7 @@ class DoorbellFlasherApp(BuildMixin, DeviceMixin):
                 )
                 return None
             for col_key in ("DOORBELL_PANEL_GPIO_COL0", "DOORBELL_PANEL_GPIO_COL1", "DOORBELL_PANEL_GPIO_COL2"):
-                if parsed[col_key] in ESP32_INPUT_ONLY_GPIOS:
+                if parsed[col_key] in chip.input_only_gpios:
                     messagebox.showerror(
                         "Validation Error",
                         f"Keypad column GPIO {parsed[col_key]} is in GPIO 34-39 which lacks internal pull resistors "
@@ -601,7 +629,7 @@ class DoorbellFlasherApp(BuildMixin, DeviceMixin):
                     "DOORBELL_UNIT_GPIO_PAIR_BTN",
                     "DOORBELL_UNIT_GPIO_RESET_BTN",
                 ):
-                    if parsed[bkey] in ESP32_INPUT_ONLY_GPIOS:
+                    if parsed[bkey] in chip.input_only_gpios:
                         messagebox.showerror(
                             "Validation Error",
                             f"GPIO {parsed[bkey]} is in GPIO 34-39 and has no internal pull resistor.",

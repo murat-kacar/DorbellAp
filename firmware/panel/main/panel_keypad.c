@@ -374,7 +374,7 @@ void panel_keypad_process(void)
     }
 }
 
-/* ---- Hidden Factory-Reset Button on Panel (GPIO 19, 10-60 s window) ---- */
+/* ---- Hidden Factory-Reset Button on Panel (10-60 s window) ---- */
 
 static void panel_reset_btn_down_cb(void *button_handle, void *usr_data)
 {
@@ -466,7 +466,7 @@ esp_err_t panel_keypad_init(void)
                                                    (void *)(uintptr_t)i), TAG, "keypad key %u", (unsigned)i);
     }
 
-    /* Hidden factory reset button (GPIO 19) */
+    /* Hidden factory reset button */
     button_config_t rst_cfg = {0};
     button_gpio_config_t rst_gpio = {
         .gpio_num = CONFIG_DOORBELL_PANEL_GPIO_RESET_BTN,

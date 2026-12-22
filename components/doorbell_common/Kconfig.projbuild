@@ -70,7 +70,10 @@ menu "Doorbell System Configuration"
 
         config DOORBELL_LED_ACTIVE_HIGH
             bool "LED is on when the GPIO is HIGH"
+            default n if IDF_TARGET_ESP32C3
             default y
+            help
+                The on-board LED of the ESP32-C3 Super Mini (GPIO 8) is on when the GPIO is LOW.
 
         config DOORBELL_LED_FULL_BRIGHTNESS_PCT
             int "Full brightness (%)"

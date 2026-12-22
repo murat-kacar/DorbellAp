@@ -1,4 +1,4 @@
-"""Flasher settings model: project paths, ESP32 GPIO rules and the GUI form generated from Kconfig.projbuild."""
+"""Flasher settings model: project paths and the GUI form generated from Kconfig.projbuild."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from flasher_env import FLASHER_DIR, PROJECT_ROOT
+from flasher_targets import TARGETS
 
 BUILDS_DIR = FLASHER_DIR / "builds"
 PANEL_FW_DIR = PROJECT_ROOT / "firmware" / "panel"
@@ -16,12 +17,6 @@ UNIT_FW_DIR = PROJECT_ROOT / "firmware" / "unit"
 KCONFIG_COMMON_PATH = PROJECT_ROOT / "components" / "doorbell_common" / "Kconfig.projbuild"
 FIRMWARE_DIR = PROJECT_ROOT / "firmware"
 SDKCONFIG_DEFAULTS_PATH = FIRMWARE_DIR / "sdkconfig.defaults"
-
-# Classic ESP32 GPIO rules
-ESP32_FLASH_GPIOS = {6, 7, 8, 9, 10, 11}
-ESP32_INPUT_ONLY_GPIOS = {34, 35, 36, 37, 38, 39}
-ESP32_VALID_GPIOS = set(range(0, 40)) - {20, 24, 28, 29, 30, 31} - ESP32_FLASH_GPIOS
-ESP32_VALID_OUTPUT_GPIOS = ESP32_VALID_GPIOS - ESP32_INPUT_ONLY_GPIOS
 
 # ANSI CSI escape sequences (colors, cursor moves, line erase) emitted by ESP_LOG and linenoise
 _ANSI_CSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
@@ -84,8 +79,9 @@ GPIO_DIRECTION = {
 STRING_MAX_LEN = {"DOORBELL_PANEL_KEY_MAP": 12, "DOORBELL_WIFI_COUNTRY_CODE": 2}
 
 
-def load_param_specs(kconfig_paths: list[Path]) -> list[ParamSpec]:
-    """Form parameters of one firmware (its Kconfig files in order), read with ESP-IDF's Kconfig library in menu order.
+def load_param_specs(kconfig_paths: list[Path], target: str) -> list[ParamSpec]:
+    """Form parameters of one firmware (its Kconfig files in order) on chip @p target, read with ESP-IDF's Kconfig
+    library in menu order.
 
     Two evaluations: `kconf` gives the real defaults; `opts_on` switches on every ordinary bool option, so an option
     that depends on another option (e.g. the country code on "set country") is still listed with its own default and
@@ -97,13 +93,15 @@ def load_param_specs(kconfig_paths: list[Path]) -> list[ParamSpec]:
 
     with tempfile.TemporaryDirectory(prefix="dorbellap_kconfig_") as tmp:
         top = Path(tmp) / "Kconfig"
-        top.write_text("".join(f'source "{p.as_posix()}"\n' for p in kconfig_paths), encoding="utf-8")
+        # ESP-IDF defines this symbol for the selected target; the per-chip defaults and ranges depend on it
+        target_def = f"config IDF_TARGET_{target.upper()}\n    bool\n    default y\n"
+        top.write_text(target_def + "".join(f'source "{p.as_posix()}"\n' for p in kconfig_paths), encoding="utf-8")
 
         def load(all_bools_on: bool) -> Any:
             k = kconf_lib.Kconfig(str(top), warn=False)
             if all_bools_on:
                 for sym in k.unique_defined_syms:
-                    if sym.type == kconf_lib.BOOL and sym.choice is None:
+                    if sym.type == kconf_lib.BOOL and sym.choice is None and any(n.prompt for n in sym.nodes):
                         sym.set_value("y")
             return k
 
@@ -158,5 +156,16 @@ INTEROP_KCONFIG_KEYS = (
     "DOORBELL_HEARTBEAT_ENABLED",
 )
 
-PANEL_PARAMS = load_param_specs([KCONFIG_COMMON_PATH, PANEL_FW_DIR / "main" / "Kconfig.projbuild"])
-APARTMENT_PARAMS = load_param_specs([KCONFIG_COMMON_PATH, UNIT_FW_DIR / "main" / "Kconfig.projbuild"])
+FW_DIRS = {"panel": PANEL_FW_DIR, "apartment": UNIT_FW_DIR}
+
+# (target, role) -> form parameters with that chip's defaults and ranges
+PARAMS: dict[tuple[str, str], list[ParamSpec]] = {
+    (target, role): load_param_specs([KCONFIG_COMMON_PATH, fw_dir / "main" / "Kconfig.projbuild"], target)
+    for target in TARGETS
+    for role, fw_dir in FW_DIRS.items()
+}
+
+
+def is_board_setting(spec: ParamSpec) -> bool:
+    """Wiring of one board type (pins, polarity, pull resistors): kept per chip. All other settings are common."""
+    return spec.section.startswith("GPIO") or spec.kconfig == "DOORBELL_LED_ACTIVE_HIGH"
