@@ -9,7 +9,7 @@
 #include "doorbell_keypad.h"
 #include "iot_button.h"
 #include "button_gpio.h"
-#include "button_matrix.h"
+#include "panel_matrix.h"
 #include "mbedtls/platform_util.h"
 
 static const char *TAG = "panel_keypad";
@@ -438,30 +438,21 @@ esp_err_t panel_keypad_init(void)
     ESP_RETURN_ON_ERROR(esp_timer_create(&t_args, &s_input_timeout_timer), TAG, "keypad init");
 
     /* 4x3 Matrix Keypad initialization via espressif/button */
-    static int32_t row_gpios[4] = {
+    static const int32_t row_gpios[PANEL_MATRIX_ROWS] = {
         CONFIG_DOORBELL_PANEL_GPIO_ROW0,
         CONFIG_DOORBELL_PANEL_GPIO_ROW1,
         CONFIG_DOORBELL_PANEL_GPIO_ROW2,
         CONFIG_DOORBELL_PANEL_GPIO_ROW3,
     };
-    static int32_t col_gpios[3] = {
+    static const int32_t col_gpios[PANEL_MATRIX_COLS] = {
         CONFIG_DOORBELL_PANEL_GPIO_COL0,
         CONFIG_DOORBELL_PANEL_GPIO_COL1,
         CONFIG_DOORBELL_PANEL_GPIO_COL2,
     };
 
-    button_config_t btn_cfg = {0};
-    button_matrix_config_t mat_cfg = {
-        .row_gpios = row_gpios,
-        .col_gpios = col_gpios,
-        .row_gpio_num = 4,
-        .col_gpio_num = 3,
-    };
-    button_handle_t mat_btns[12] = {0};
-    size_t mat_size = 12; /* Must equal row_gpio_num * col_gpio_num (12) */
-
-    ESP_RETURN_ON_ERROR(iot_button_new_matrix_device(&btn_cfg, &mat_cfg, mat_btns, &mat_size), TAG, "keypad init");
-    for (size_t i = 0; i < 12; i++) {
+    button_handle_t mat_btns[PANEL_MATRIX_KEYS] = {0};
+    ESP_RETURN_ON_ERROR(panel_matrix_new(row_gpios, col_gpios, mat_btns), TAG, "keypad init");
+    for (size_t i = 0; i < PANEL_MATRIX_KEYS; i++) {
         ESP_RETURN_ON_ERROR(iot_button_register_cb(mat_btns[i], BUTTON_PRESS_DOWN, NULL, matrix_key_down_cb,
                                                    (void *)(uintptr_t)i), TAG, "keypad key %u", (unsigned)i);
     }
@@ -472,6 +463,7 @@ esp_err_t panel_keypad_init(void)
         .gpio_num = CONFIG_DOORBELL_PANEL_GPIO_RESET_BTN,
         .active_level = DOORBELL_PANEL_RESET_BTN_ACTIVE_LOW ? 0 : 1,
         .disable_pull = !DOORBELL_PANEL_RESET_BTN_INTERNAL_PULL,
+        .enable_power_save = true,
     };
     button_handle_t rst_btn = NULL;
     ESP_RETURN_ON_ERROR(iot_button_new_gpio_device(&rst_cfg, &rst_gpio, &rst_btn), TAG, "keypad init");
@@ -487,5 +479,6 @@ esp_err_t panel_keypad_init(void)
     ESP_RETURN_ON_ERROR(iot_button_register_cb(rst_btn, BUTTON_LONG_PRESS_START, &max_args, panel_reset_btn_max_hold_cb,
                                                NULL), TAG, "reset button max hold");
 
-    return ESP_OK;
+    /* One scan; with every key released it arms the wake-up columns and stops the scan timer */
+    return iot_button_resume();
 }

@@ -1,8 +1,8 @@
 idf_component_register(
-    SRCS "src/doorbell_relay.c" "src/doorbell_reset_reason.c" "src/doorbell_twdt.c"
+    SRCS "src/doorbell_relay.c" "src/doorbell_reset_reason.c" "src/doorbell_twdt.c" "src/doorbell_power.c"
     INCLUDE_DIRS "include"
-    REQUIRES esp_driver_gpio esp_timer
-    PRIV_REQUIRES esp_system
+    REQUIRES esp_driver_gpio esp_timer esp_pm
+    PRIV_REQUIRES esp_system esp_hw_support
 )
 
 # Firmware version (DOORBELL_FW_VERSION_MAJOR / _MINOR, carried in PAIR_HELLO, PAIR_COMPLETE and HEARTBEAT_REQ) taken

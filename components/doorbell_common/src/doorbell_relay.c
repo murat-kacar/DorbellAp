@@ -21,13 +21,21 @@ static bool relay_clear_state(doorbell_relay_t *relay)
     return was_active;
 }
 
+static void relay_deenergize(doorbell_relay_t *relay)
+{
+    gpio_set_level(relay->gpio_num, relay->inactive_level);
+    if (relay_clear_state(relay)) {
+        esp_pm_lock_release(relay->awake_lock);
+        if (relay->on_deenergize) {
+            relay->on_deenergize(relay->cb_ctx);
+        }
+    }
+}
+
 static void relay_timer_cb(void *arg)
 {
     doorbell_relay_t *relay = (doorbell_relay_t *)arg;
-    gpio_set_level(relay->gpio_num, relay->inactive_level);
-    if (relay_clear_state(relay) && relay->on_deenergize) {
-        relay->on_deenergize(relay->cb_ctx);
-    }
+    relay_deenergize(relay);
 }
 
 esp_err_t doorbell_relay_init(doorbell_relay_t *relay,
@@ -62,6 +70,9 @@ esp_err_t doorbell_relay_init(doorbell_relay_t *relay,
     };
     ESP_RETURN_ON_ERROR(gpio_config(&io_conf), TAG, "gpio_config(%d)", (int)gpio_num);
     ESP_RETURN_ON_ERROR(gpio_set_level(gpio_num, relay->inactive_level), TAG, "set inactive level");
+    /* Keep driving the inactive level in light sleep instead of the isolated sleep state of the pad */
+    ESP_RETURN_ON_ERROR(gpio_sleep_sel_dis(gpio_num), TAG, "gpio_sleep_sel_dis(%d)", (int)gpio_num);
+    ESP_RETURN_ON_ERROR(esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "relay", &relay->awake_lock), TAG, "awake lock");
 
     const esp_timer_create_args_t timer_args = {
         .callback = &relay_timer_cb,
@@ -95,12 +106,14 @@ esp_err_t doorbell_relay_trigger(doorbell_relay_t *relay, bool *already_active_o
         return ESP_OK;
     }
 
+    esp_pm_lock_acquire(relay->awake_lock);
     gpio_set_level(relay->gpio_num, relay->active_level);
 
     esp_err_t err = esp_timer_start_once(relay->timer, duration_us);
     if (err != ESP_OK) {
         gpio_set_level(relay->gpio_num, relay->inactive_level);
         relay_clear_state(relay);
+        esp_pm_lock_release(relay->awake_lock);
         ESP_LOGE(TAG, "Failed to start relay timer on GPIO %d: %s", (int)relay->gpio_num, esp_err_to_name(err));
         return err;
     }
@@ -125,10 +138,7 @@ void doorbell_relay_force_off(doorbell_relay_t *relay)
         return;
     }
     esp_timer_stop(relay->timer);
-    gpio_set_level(relay->gpio_num, relay->inactive_level);
-    if (relay_clear_state(relay) && relay->on_deenergize) {
-        relay->on_deenergize(relay->cb_ctx);
-    }
+    relay_deenergize(relay);
 }
 
 void doorbell_relay_safety_check(doorbell_relay_t *relay)

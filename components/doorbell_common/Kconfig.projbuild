@@ -1,6 +1,28 @@
 # Settings shared by both firmwares. Role settings: firmware/<role>/main/Kconfig.projbuild
 menu "Doorbell System Configuration"
 
+    menu "Wi-Fi radio power"
+
+        config DOORBELL_WIFI_TX_POWER_DBM
+            int "Wi-Fi transmit power (dBm)"
+            range 2 20
+            default 8 if IDF_TARGET_ESP32C3
+            default 20
+            help
+                Maximum Wi-Fi transmit power. A lower value reduces heat and supply current peaks but also the range;
+                check the RSSI and the disconnect count after changing it. The radio supports 2, 5, 7, 8 (8.5), 11,
+                13, 14, 15, 16 (16.5), 18 and 20 dBm; another value uses the next lower step. The ESP32-C3 default is
+                low because the small boards heat up and become unstable at full power.
+
+        config DOORBELL_LIGHT_SLEEP
+            bool "Light sleep while idle"
+            default y
+            help
+                The chip sleeps between Wi-Fi beacons and wakes for messages, buttons and keys. Switch it off if a board
+                restarts or loses its connection only while idle; modem sleep and the 80 MHz CPU clock stay active.
+
+    endmenu
+
     menu "Doorbell network"
 
         config DOORBELL_UDP_PORT

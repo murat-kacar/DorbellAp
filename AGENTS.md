@@ -206,7 +206,8 @@ Normative companion specifications:
     its X25519 keypair during the 7-second button hold period.
   - ESP-IDF v6.1 calls `psa_crypto_init()` itself at startup (`mbedtls/port/esp_psa_crypto_init.c`), and with
     `MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG` every `psa_generate_random()` reads the hardware RNG directly. Therefore, the
-    radio must be running whenever keys or nonces are generated, not a particular init order; the firmware does not
+    radio must be awake whenever keys or nonces are generated, not a particular init order: modem sleep switches the RF
+    off between beacons, so hold it with `doorbell_net_radio_hold()` / `_release()`. The firmware does not
     call `psa_crypto_init()` (only the `linux` host test does).
 - **Two-Phase Commit & Timing:**
   - The 30-second timer governs the **module discovery window**. Once a single module completes `PAIR_CONFIRM` on the
@@ -293,7 +294,9 @@ Normative companion specifications:
   1. `CONFIG_ESP_TASK_WDT_PANIC=y` (default `n`; required for restart-on-hang).
   2. `CONFIG_LWIP_DHCP_RESTORE_LAST_IP=y` (default `n`; speeds up post-reboot IP recovery).
   3. `CONFIG_NVS_FLASH_VERIFY_ERASE=y` (default `n`; storage reliability).
-  4. Runtime Wi-Fi API settings: `esp_wifi_set_ps(WIFI_PS_NONE)`, `esp_wifi_set_storage(WIFI_STORAGE_RAM)`,
+  4. Runtime Wi-Fi API settings: `esp_wifi_set_ps(WIFI_PS_MIN_MODEM)` (less heat; not `WIFI_PS_MAX_MODEM`, which
+     loses broadcasts, ARP requests included; DTIM 3 on the AP saves as much), `esp_wifi_set_max_tx_power()` from `DOORBELL_WIFI_TX_POWER_DBM` (default 20 dBm, ESP32-C3:
+     8 = 8.5 dBm; kept per chip in the flasher), `esp_wifi_set_storage(WIFI_STORAGE_RAM)`,
      `WIFI_ALL_CHANNEL_SCAN` + `WIFI_CONNECT_AP_BY_SIGNAL`, and `.max_connection = 4` on SoftAP.
   5. `CONFIG_COMPILER_OPTIMIZATION_SIZE=y` (`-Os`, ESP-IDF default `-Og`) in both `sdkconfig.defaults` so the panel
      app fits comfortably in the 1 MB factory partition. The flasher builds two release (`-Os`) profiles: **Production**
@@ -309,6 +312,18 @@ Normative companion specifications:
      regenerated whenever a layer changed (content hash) and kept otherwise, so unchanged builds stay incremental.
      Image offsets and flash settings come from the build's `flasher_args.json` (recorded in the image's build-info
      sidecar, which Flash requires) and the image's partition table.
+  8. Heat reduction on every target: `CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_80=y`, `CONFIG_PM_ENABLE=y`,
+     `CONFIG_FREERTOS_USE_TICKLESS_IDLE=y`; `doorbell_power_start()` starts frequency scaling and automatic light sleep
+     (`DOORBELL_LIGHT_SLEEP`). Rules for light sleep:
+     - Every GPIO that must keep its level while asleep calls `gpio_sleep_sel_dis()` (relays, keypad). A relay holds a
+       `NO_LIGHT_SLEEP` lock while energized.
+     - Buttons use `enable_power_save`; the keypad uses `panel_matrix.c`, because `button_matrix` of `espressif/button`
+       has no power save. A button driver without it keeps the 5 ms scan running and prevents light sleep.
+     - The status LED PWM runs from RC_FAST (`CONFIG_LEDC_TIMER_FREQ_HZ=500`) with `LEDC_SLEEP_MODE_KEEP_ALIVE`.
+     - ESP32-C3: `CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y`. ESP32: the panel stays awake for 10 min after boot for the
+       UART console; later UART input wakes it but the first bytes are lost.
+     - `doorbell_txn_run()` keeps the radio awake while waiting for an ACK.
+  9. `CONFIG_LWIP_IPV6=n` (default `y`): the system is IPv4 only; saves about 15 KB of the 1 MB factory partition.
 
 ---
 

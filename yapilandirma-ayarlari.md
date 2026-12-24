@@ -15,6 +15,19 @@ Wi-Fi adı ve şifresi NVS'de tutulduğu için yeniden derlemeden web portalı v
 
 ---
 
+## 0. Wi-Fi radio power (panel ve modül)
+
+| Ayar | Varsayılan | Ne işe yarar |
+| :--- | :--- | :--- |
+| Wi-Fi transmit power (dBm) | ESP32: 20, ESP32-C3: 8 | Wi-Fi vericisinin en yüksek gücü (2–20 dBm). Düşük değer ısınmayı ve besleme akımındaki ani yükselmeleri azaltır, menzili de kısaltır. Radyonun desteklediği basamaklar 2, 5, 7, 8 (8,5), 11, 13, 14, 15, 16 (16,5), 18 ve 20 dBm'dir; aradaki değerler bir alt basamağa yuvarlanır. Her kart tipi için ayrı tutulur, panel ve modülde aynı olması gerekmez. |
+| Light sleep while idle | Açık | Cihaz Wi-Fi sinyalleri arasında kısa süreli uyur; mesaj, buton veya tuşla uyanır. Bir kart yalnızca boştayken yeniden başlıyor veya bağlantısı kopuyorsa kapatın; diğer tasarruf yöntemleri açık kalır. |
+
+Isınma veya kararsızlık varsa değeri düşürün. Uzak bir dairede bağlantı kopuyorsa ya da durum raporundaki RSSI zayıfsa
+bir basamak yükseltin. RSSI, modülün erişim noktasını nasıl duyduğunu gösterir; verici gücü ise erişim noktasının modülü
+nasıl duyduğunu etkiler. Bu yüzden değişiklikten sonra kopma sayısını da izleyin.
+
+---
+
 ## 1. Doorbell network (panel ve modül)
 
 ### 1.1. UDP ağı ve regülasyon
@@ -44,8 +57,11 @@ Wi-Fi adı ve şifresi NVS'de tutulduğu için yeniden derlemeden web portalı v
   cevap alınamazsa tekrar denemeler hem son bilinen IP adresine (unicast) hem de `255.255.255.255` sınırlı yayın
   (limited broadcast) adresine gönderilir. IP tablosu yalnızca kimlik doğrulaması (AES-128-CCM) geçmiş paketlerden
   güncellenir.
-- **Wi-Fi güç tasarrufu:** Cihazlar şebekeden beslendiği ve 400 ms ACK süresinin gecikmemesi gerektiği için STA güç
-  tasarrufu kapalıdır (`WIFI_PS_NONE`).
+- **Güç tasarrufu:** Isınmayı azaltmak için bütün cihazlarda Wi-Fi modem uykusu (`WIFI_PS_MIN_MODEM`) açıktır, işlemci
+  en fazla 80 MHz'de çalışır ve boştayken yavaşlar. Radyo erişim noktasının DTIM aralığında uyandığı için zil ve kapı
+  açma mesajları gecikebilir. Erişim noktasında beacon aralığı 100 ms olmalı, DTIM 3'ü aşmamalıdır; daha büyük DTIM,
+  400 ms ACK süresinin aşılmasına ve "cevap vermiyor" uyarısına yol açabilir. En az ısınma için **DTIM 3** önerilir.
+  Eşleştirme sırasında ve cevap beklerken radyo, röle çekiliyken de cihaz uyanık tutulur.
 
 ### 1.2. Uygulama mesajları
 
@@ -233,13 +249,13 @@ bileşenlerine aittir. Bir sebep olmadıkça varsayılanda bırakın.
 
 | Menü / ayar | Varsayılan | Ne işe yarar |
 | :--- | :--- | :--- |
-| IoT Button: period time / debounce ticks | 5 ms / 2 tick | Butonların ve tuş takımının tarama aralığı (5 ms) ve parazit filtresi (2 tarama = 10 ms). Butonlar çift algılıyorsa debounce artırılır. |
-| LED Indicator | LEDC PWM default | LED'in PWM frekansı, çözünürlüğü ve gama düzeltmesi |
-| CPU frequency | 160 MHz | İşlemci hızı |
+| IoT Button: period time / debounce ticks | 5 ms / 2 tick | Butonların ve tuş takımının tarama aralığı (5 ms; hiçbir tuşa basılı değilken tarama durur, basılınca başlar) ve parazit filtresi (2 tarama = 10 ms). Butonlar çift algılıyorsa debounce artırılır. |
+| LED Indicator | 500 Hz PWM | LED'in PWM frekansı (uykuda çalışan 8 MHz saate uygun), çözünürlüğü ve gama düzeltmesi |
+| CPU frequency | 80 MHz | En yüksek işlemci hızı (boştayken 40 MHz'e iner) |
 | Brownout detector | Açık | Besleme gerilimi düşünce cihazı güvenli şekilde yeniden başlatır. **Açık kalmalı.** |
 | Interrupt watchdog | Açık (300 ms) | Kesmeleri uzun süre kapatan bir hatada cihazı yeniden başlatır (PSRAM olmayan kartlarda 300 ms). **Açık kalmalı.** |
 | Task watchdog / panic / timeout | Panic açık, 5 s | Kilitlenen veya CPU'yu bırakmayan bir görevde cihazı yeniden başlatır. Uygulama görevleri ve zamanlayıcı hatları watchdog'a kaydedilir. Panic kapatılırsa watchdog sadece uyarı yazar. |
-| Console UART / baud rate | ESP32: UART0 / 115200, ESP32-C3: kartın kendi USB portu | Seri monitör portu ve hızı |
+| Console UART / baud rate | ESP32: UART0 / 115200, ESP32-C3: kartın kendi USB portu | Seri monitör portu ve hızı. ESP32 paneline konsol komutu, açılıştan sonraki 10 dakika içinde yazılmalıdır; daha sonra cihaz uyuduğu için yazılan karakterler kaybolabilir (gerekirse paneli yeniden başlatın). |
 | Flash mode / frequency / size | DIO / 40 MHz (ESP32-C3: 80 MHz) / 2 MB | Flash bellek ayarları. Boyut 2 MB'tır; kartla uyumlu olmalı (OTA kullanılmaz, [ADR 0013](docs/adr/0013-offline-operation-no-ota.md)). |
 | Compiler optimization | Size (`-Os`) | Production ve Burn aynı küçültülmüş derlemeyi kullanır; 1 MB'lık uygulama bölümünde yer açar (boyut için optimize edilmiş derleme). Assert kontrolleri açıktır. Production profili eFuse yakmaz. |
 | Burn profili (kilitli cihaz) | Kapalı (yalnızca Burn seçilince) | Production derlemesine ek olarak Secure Boot v2, flash şifreleme (release), NVS şifreleme ve UART indirme modunun kalıcı kapatılmasını açar (`firmware/sdkconfig.burn`, `firmware/partitions_burn.csv`, ADR 0015). Kart ilk açılışta eFuse yakar: bir daha firmware yüklenemez, okunamaz, silinemez. Şifreler, Wi-Fi ve eşleştirme çalışma sırasında değiştirilebilir kalır; derleme ayarları (bu tablodaki tüm satırlar) değiştirilemez. Saklanacak bir anahtar yoktur: her Burn derlemesi kendi tek kullanımlık imza anahtarını üretir, firmware'i imzalar ve anahtarı siler. |

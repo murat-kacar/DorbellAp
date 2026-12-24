@@ -210,7 +210,10 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
             xEventGroupClearBits(s_net_evt, NET_BIT_FAIL);
             xEventGroupSetBits(s_net_evt, NET_BIT_CONNECTED);
         }
-        ESP_LOGI(TAG, "STA acquired IPv4: " IPSTR, IP2STR(&event->ip_info.ip));
+        int8_t tx_power = 0;
+        esp_wifi_get_max_tx_power(&tx_power);
+        ESP_LOGI(TAG, "STA acquired IPv4: " IPSTR " (max TX power %d x 0.25 dBm)", IP2STR(&event->ip_info.ip),
+                 (int)tx_power);
         if (s_state_cb) {
             s_state_cb(true, ip_host, s_state_cb_ctx);
         }
@@ -262,13 +265,13 @@ esp_err_t doorbell_net_init(const char *hostname, doorbell_net_state_cb_t cb, vo
                                                             NULL, NULL), TAG, "IP_EVENT handler");
 
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "esp_wifi_set_mode");
-    /* Starting the radio also makes esp_random() / PSA random true hardware random numbers: ESP-IDF
-     * initializes PSA Crypto itself at startup, and MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG draws every psa_generate_random()
-     * from the hardware RNG, so keys and nonces generated from here on use RF entropy */
+    /* ESP-IDF initializes PSA Crypto itself at startup, and MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG draws every
+     * psa_generate_random() from the hardware RNG, which needs the radio on: doorbell_net_radio_hold() */
     ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "esp_wifi_start");
 
-    /* Disable Wi-Fi power save for bounded 400 ms ACK latency */
-    ESP_RETURN_ON_ERROR(esp_wifi_set_ps(WIFI_PS_NONE), TAG, "esp_wifi_set_ps");
+    /* Modem sleep (less heat): the radio wakes for every DTIM beacon, so broadcasts are still received.
+     * WIFI_PS_MAX_MODEM would lose them, and with them the broadcast retry path. */
+    ESP_RETURN_ON_ERROR(esp_wifi_set_ps(WIFI_PS_MIN_MODEM), TAG, "esp_wifi_set_ps");
 
 #if defined(CONFIG_DOORBELL_WIFI_SET_COUNTRY) && CONFIG_DOORBELL_WIFI_SET_COUNTRY
     if (strlen(CONFIG_DOORBELL_WIFI_COUNTRY_CODE) == 2) {
@@ -277,7 +280,26 @@ esp_err_t doorbell_net_init(const char *hostname, doorbell_net_state_cb_t cb, vo
     }
 #endif
 
+    /* Unit 0.25 dBm. The driver rounds down to its steps, two of which are half dBm (34 = 8.5, 66 = 16.5): the + 2
+     * selects them for 8 and 16 and changes no other step */
+    ESP_RETURN_ON_ERROR(esp_wifi_set_max_tx_power(CONFIG_DOORBELL_WIFI_TX_POWER_DBM * 4 + 2), TAG,
+                        "esp_wifi_set_max_tx_power");
+
     return ESP_OK;
+}
+
+esp_err_t doorbell_net_radio_hold(void)
+{
+    esp_err_t err = esp_wifi_force_wakeup_acquire();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Cannot keep the radio awake: %s", esp_err_to_name(err));
+    }
+    return err;
+}
+
+void doorbell_net_radio_release(void)
+{
+    esp_wifi_force_wakeup_release();
 }
 
 esp_err_t doorbell_net_set_hostname(const char *hostname)

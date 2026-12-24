@@ -156,11 +156,16 @@ static bool on_pair_hello_locked(const doorbell_pair_hello_t *hello, uint32_t fr
 /* Derive k_pair, provision the building Wi-Fi + K_apt and send PAIR_CHALLENGE. @return false if aborted */
 static bool send_pair_challenge_locked(void)
 {
+    bool random_ok = false;
+    if (doorbell_net_radio_hold() == ESP_OK) {
+        random_ok = doorbell_x25519_generate(&s_pair_sess.x25519) == ESP_OK &&
+                    doorbell_crypto_random(s_pair_sess.panel_nonce, sizeof(s_pair_sess.panel_nonce)) == ESP_OK &&
+                    doorbell_crypto_random(s_pair_sess.k_apt, sizeof(s_pair_sess.k_apt)) == ESP_OK;
+        doorbell_net_radio_release();
+    }
     uint32_t panel_lan_ip = 0;
-    if (!doorbell_net_get_sta_ipv4(&panel_lan_ip) ||
-            doorbell_x25519_generate(&s_pair_sess.x25519) != ESP_OK ||
-            doorbell_crypto_random(s_pair_sess.panel_nonce, sizeof(s_pair_sess.panel_nonce)) != ESP_OK ||
-            doorbell_crypto_random(s_pair_sess.k_apt, sizeof(s_pair_sess.k_apt)) != ESP_OK ||
+    if (!random_ok ||
+            !doorbell_net_get_sta_ipv4(&panel_lan_ip) ||
             doorbell_x25519_derive_kpair(&s_pair_sess.x25519,
                                          s_pair_sess.hello.unit_x25519_pub,
                                          s_pair_sess.panel_nonce,

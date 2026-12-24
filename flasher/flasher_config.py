@@ -167,5 +167,9 @@ PARAMS: dict[tuple[str, str], list[ParamSpec]] = {
 
 
 def is_board_setting(spec: ParamSpec) -> bool:
-    """Wiring of one board type (pins, polarity, pull resistors): kept per chip. All other settings are common."""
-    return spec.section.startswith("GPIO") or spec.kconfig == "DOORBELL_LED_ACTIVE_HIGH"
+    """Hardware of one board type (pins, polarity, pull resistors, transmit power): kept per chip. All other settings
+    are common."""
+    return spec.section.startswith("GPIO") or spec.kconfig in (
+        "DOORBELL_LED_ACTIVE_HIGH",
+        "DOORBELL_WIFI_TX_POWER_DBM",
+    )

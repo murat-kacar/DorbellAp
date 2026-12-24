@@ -43,12 +43,8 @@ esp_err_t doorbell_udp_send_frame(int sock,
     return (err1 == ESP_OK || err2 == ESP_OK) ? ESP_OK : ESP_FAIL;
 }
 
-esp_err_t doorbell_txn_run(const doorbell_txn_t *txn, uint32_t *out_rtt_ms)
+static esp_err_t txn_run(const doorbell_txn_t *txn, uint32_t *out_rtt_ms)
 {
-    if (!txn || txn->sock < 0 || !txn->frame || txn->frame_len < DOORBELL_MIN_FRAME_SIZE || !txn->on_rx) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
     for (uint32_t attempt = 0; attempt <= txn->retries; attempt++) {
         if (txn->on_poll) {
             txn->on_poll(txn->ctx);
@@ -94,4 +90,19 @@ esp_err_t doorbell_txn_run(const doorbell_txn_t *txn, uint32_t *out_rtt_ms)
         }
     }
     return ESP_ERR_TIMEOUT;
+}
+
+esp_err_t doorbell_txn_run(const doorbell_txn_t *txn, uint32_t *out_rtt_ms)
+{
+    if (!txn || txn->sock < 0 || !txn->frame || txn->frame_len < DOORBELL_MIN_FRAME_SIZE || !txn->on_rx) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    /* Radio awake while waiting for the ACK, so only the peer's modem sleep can delay the exchange */
+    bool radio_held = doorbell_net_radio_hold() == ESP_OK;
+    esp_err_t err = txn_run(txn, out_rtt_ms);
+    if (radio_held) {
+        doorbell_net_radio_release();
+    }
+    return err;
 }

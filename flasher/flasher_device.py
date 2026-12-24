@@ -594,7 +594,8 @@ class DeviceMixin:
         try:
             with serial.Serial(port, baudrate=115200, timeout=0.15) as ser:
                 ser.reset_input_buffer()
-                ser.write(b"\r\ndoorbell_status\r\n")
+                # A panel in light sleep loses the bytes that wake it (about 1 ms): send blank lines first
+                ser.write(b"\r\n" * 32 + b"doorbell_status\r\n")
                 deadline = time.monotonic() + 1.5
                 collected = bytearray()
                 while time.monotonic() < deadline:

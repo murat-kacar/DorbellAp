@@ -3,10 +3,38 @@
 #include "doorbell_config_checks.h"
 #include "led_indicator.h"
 #include "led_indicator_ledc.h"
+#include "driver/ledc.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 
 static const char *TAG = "doorbell_led";
+
+/* led_indicator clocks its PWM timer from APB, which stops in light sleep. Move the timer to RC_FAST (runs in sleep;
+ * fast enough for CONFIG_LEDC_TIMER_FREQ_HZ x 2^CONFIG_LEDC_TIMER_BIT_NUM) and keep the channel output alive. */
+static esp_err_t keep_led_alive_in_sleep(const led_indicator_ledc_config_t *led)
+{
+    const ledc_timer_config_t timer = {
+        .speed_mode = CONFIG_LEDC_SPEED_MODE_VALUE,
+        .timer_num = led->timer_num,
+        .duty_resolution = CONFIG_LEDC_TIMER_BIT_NUM,
+        .freq_hz = CONFIG_LEDC_TIMER_FREQ_HZ,
+        .clk_cfg = LEDC_USE_RC_FAST_CLK,
+    };
+    esp_err_t err = ledc_timer_config(&timer);
+    if (err != ESP_OK) {
+        return err;
+    }
+    const ledc_channel_config_t channel = {
+        .speed_mode = CONFIG_LEDC_SPEED_MODE_VALUE,
+        .timer_sel = led->timer_num,
+        .channel = led->channel,
+        .gpio_num = led->gpio_num,
+        .duty = 0,
+        .sleep_mode = LEDC_SLEEP_MODE_KEEP_ALIVE,
+        .flags.output_invert = !led->is_active_level_high,
+    };
+    return ledc_channel_config(&channel);
+}
 
 /* "On" steps use LED_BLINK_BRIGHTNESS so these levels are honoured; LED_BLINK_HOLD would ignore them and drive max
  * duty. "Off" steps stay LED_BLINK_HOLD with LED_STATE_OFF (duty 0). Clamp BRIGHTNESS_DIM to >= 23 because
@@ -144,6 +172,9 @@ esp_err_t doorbell_led_init(gpio_num_t gpio_num, const doorbell_led_indication_t
         .blink_list_num = (uint16_t)count,
     };
     err = led_indicator_new_ledc_device(&cfg, &ledc_cfg, &s_led);
+    if (err == ESP_OK) {
+        err = keep_led_alive_in_sleep(&ledc_cfg);
+    }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to init status LED on GPIO %d: %s", (int)gpio_num, esp_err_to_name(err));
         goto fail;

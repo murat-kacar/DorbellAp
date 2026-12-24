@@ -56,6 +56,7 @@ An unprovisioned panel fails closed and disables keypad codes until provisioned 
 | 4.6 | Setup portal `* <admin> * 5 #` from a phone | Page loads on `Doorbell-Setup`; unreachable from building LAN |
 | 4.7 | Error indication (invalid command) | 1 s fast blink |
 | 4.8 | Heartbeat log on the panel monitor | `rssi` ≥ −75 dBm at the installed position, `disconn` stable |
+| 4.9 | Power and heat: run both devices for 1 h in their enclosure with the chosen `Wi-Fi transmit power`; ring and open the door 10 times each; watch both monitors | No brownout or restart, disconnect count does not grow, no "no response" LED, `acknowledged after` stays below (retries + 1) × ACK timeout |
 
 ## 5. Burn profile (irreversible, ADR 0015)
 

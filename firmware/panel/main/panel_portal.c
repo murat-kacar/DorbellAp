@@ -65,14 +65,6 @@ static bool is_request_on_softap_interface(httpd_req_t *req)
         uint32_t local_ip_host = ntohl(sin->sin_addr.s_addr);
         return (local_ip_host == s_portal_ap_ipv4_host);
     }
-    if (addr.ss_family == AF_INET6) {
-        /* IPv4-mapped IPv6 address ::ffff:a.b.c.d */
-        struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)&addr;
-        uint32_t v4_net = 0;
-        memcpy(&v4_net, &sin6->sin6_addr.s6_addr[12], 4);
-        uint32_t local_ip_host = ntohl(v4_net);
-        return (local_ip_host == s_portal_ap_ipv4_host);
-    }
     return false;
 }
 
