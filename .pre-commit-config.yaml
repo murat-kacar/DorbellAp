@@ -1,7 +1,7 @@
 # Hook layout and astyle settings follow ESP-IDF v6.1 .pre-commit-config.yaml; ruff matches CI (0.17.5).
 # Enable once with:  pip install pre-commit && pre-commit install
 # Format the whole tree once with:  pre-commit run --all-files
-exclude: "^(graphify-out/|firmware/[^/]+/(build|build_burn|build_esp32c3|managed_components)/|test/[^/]+/build/)"
+exclude: "^(graphify-out/|firmware/[^/]+/(build|build_burn|managed_components)/|test/[^/]+/build/)"
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0

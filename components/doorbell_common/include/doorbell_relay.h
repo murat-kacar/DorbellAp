@@ -5,7 +5,6 @@
 #include "esp_err.h"
 #include "esp_timer.h"
 #include "driver/gpio.h"
-#include "esp_pm.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -25,7 +24,6 @@ typedef struct {
     bool is_active;
     int64_t deadline_us;
     esp_timer_handle_t timer;
-    esp_pm_lock_handle_t awake_lock; /* held while energized: the chip never sleeps with the relay on */
     void (*on_deenergize)(void *ctx);
     void *cb_ctx;
 } doorbell_relay_t;

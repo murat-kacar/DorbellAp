@@ -13,14 +13,6 @@
 #error "DOORBELL_FW_VERSION_MAJOR/MINOR missing: doorbell_common derives them from PROJECT_VER"
 #endif
 
-/* GPIOs an application may use. ESP32-C3: 11 is VDD_SPI, 12-17 are the SPI flash and 18/19 the USB port (ESP32-C3
- * datasheet), although GPIO_IS_VALID_GPIO() accepts all of 0-21. Other targets: no extra restriction. */
-#if CONFIG_IDF_TARGET_ESP32C3
-#define DOORBELL_GPIO_USABLE(n) ((n) <= 10 || (n) == 20 || (n) == 21)
-#else
-#define DOORBELL_GPIO_USABLE(n) 1
-#endif
-
 /* Tick duration in milliseconds from FreeRTOS configuration */
 #define DOORBELL_TICK_MS (1000 / CONFIG_FREERTOS_HZ)
 

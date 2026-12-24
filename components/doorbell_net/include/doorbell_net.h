@@ -13,18 +13,9 @@ extern "C" {
 typedef void (*doorbell_net_state_cb_t)(bool connected, uint32_t ipv4_host, void *ctx);
 
 /**
- * @brief Initialize Wi-Fi (RAM storage, modem sleep, configured transmit power) and the TCP/IP stack.
+ * @brief Initialize Wi-Fi (RAM storage, PS_NONE), TCP/IP stack, and RF entropy.
  */
 esp_err_t doorbell_net_init(const char *hostname, doorbell_net_state_cb_t cb, void *ctx);
-
-/**
- * @brief Keep the radio awake until doorbell_net_radio_release().
- *
- * The hardware RNG gives true random numbers only while the radio is on, and modem sleep switches it off between
- * beacons: hold the radio while generating keys, nonces or boot ids. Calls nest; release only after ESP_OK.
- */
-esp_err_t doorbell_net_radio_hold(void);
-void doorbell_net_radio_release(void);
 
 /**
  * @brief Update STA network hostname dynamically (e.g. after apartment pairing).

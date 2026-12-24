@@ -12,7 +12,7 @@ Normative references: [AGENTS.md](../AGENTS.md), [docs/protocol.md](protocol.md)
 | # | Step | Pass criterion |
 | :--- | :--- | :--- |
 | 1.1 | Work on `master` only, clean tree (`git status` empty), tag pending | `git status` prints nothing |
-| 1.2 | Flasher → **1. Board and profile**: board matches the hardware (set by **Detect**), profile = Production (release build: -Os) | Build log shows `Production (-Os)` |
+| 1.2 | Flasher → **1. Profile = Production (release build: -Os)** | Build log shows `Production (-Os)` |
 | 1.3 | Set the same interop values in both role tabs: UDP port, ACK timeout, pairing completion timeout, heartbeat on/off | Flasher does not show "Panel / Apartment Mismatch" |
 | 1.4 | Build **panel** and **apartment** | `[Build] SUCCESS -> flasher/builds/<role>_<ts>_prod.bin`; app partition free space reported ≥ 10 % |
 | 1.5 | Confirm firmware version in `firmware/version.txt` matches the release tag (e.g. `1.2` ↔ `v1.2`) | Heartbeat log prints `fw=1.2` |
@@ -23,7 +23,7 @@ Normative references: [AGENTS.md](../AGENTS.md), [docs/protocol.md](protocol.md)
 
 | # | Step | Pass criterion |
 | :--- | :--- | :--- |
-| 2.1 | Verify chip: Flasher card shows `ESP32-D0WD-V3 (revision v3.x)` or `ESP32-C3` (Production only); flash ID must be on ESP-IDF's XMC allow-list or a non-XMC part | Boot log has no `XMC flash startup fail` |
+| 2.1 | Verify chip: Flasher card shows `ESP32-D0WD-V3 (revision v3.x)`; flash ID must be on ESP-IDF's XMC allow-list or a non-XMC part | Boot log has no `XMC flash startup fail` |
 | 2.2 | Select the `panel_*_prod.bin` image on the card | — |
 | 2.3 | Click **Random** for admin and user codes (unique per device; lengths follow the selected firmware) | Codes differ from each other and from any other panel |
 | 2.4 | Optional: enter building SSID / passphrase if known at the factory | — |
@@ -56,7 +56,6 @@ An unprovisioned panel fails closed and disables keypad codes until provisioned 
 | 4.6 | Setup portal `* <admin> * 5 #` from a phone | Page loads on `Doorbell-Setup`; unreachable from building LAN |
 | 4.7 | Error indication (invalid command) | 1 s fast blink |
 | 4.8 | Heartbeat log on the panel monitor | `rssi` ≥ −75 dBm at the installed position, `disconn` stable |
-| 4.9 | Power and heat: run both devices for 1 h in their enclosure with the chosen `Wi-Fi transmit power`; ring and open the door 10 times each; watch both monitors | No brownout or restart, disconnect count does not grow, no "no response" LED, `acknowledged after` stays below (retries + 1) × ACK timeout |
 
 ## 5. Burn profile (irreversible, ADR 0015)
 

@@ -1,7 +1,0 @@
-# ESP32-C3 additions to sdkconfig.defaults (ESP-IDF loads <defaults file>.<target> by itself)
-
-# The USB connector of the ESP32-C3 Super Mini is the chip's own USB Serial/JTAG port; there is no USB-UART bridge.
-# This also keeps UART0 (GPIO 20 / 21) free: GPIO 20 is the panel's reset button.
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
-# The USB port does not work in light sleep: stay awake while a computer is connected
-CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y

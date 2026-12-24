@@ -8,21 +8,20 @@ on:
 # Every ESP-IDF job runs in the same pinned toolchain image
 jobs:
   firmware:
-    name: Build ${{ matrix.project }} (${{ matrix.target }}, Production defaults)
+    name: Build ${{ matrix.project }} (esp32, Production defaults)
     runs-on: ubuntu-26.04
     container: espressif/idf:v6.1.1
     strategy:
       fail-fast: false
       matrix:
         project: [firmware/panel, firmware/unit]
-        target: [esp32, esp32c3]
     steps:
       - uses: actions/checkout@v7
       - name: Build
         shell: bash
         run: |
           . "$IDF_PATH/export.sh"
-          idf.py -C "${{ matrix.project }}" set-target "${{ matrix.target }}" build
+          idf.py -C "${{ matrix.project }}" set-target esp32 build
 
   # Burn profile (ADR 0015) layered the way the flasher builds it: firmware/sdkconfig.defaults +
   # firmware/sdkconfig.burn in build_burn/. tools/check_burn_build.py then signs with a throw-away key through the

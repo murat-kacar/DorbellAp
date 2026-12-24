@@ -10,7 +10,6 @@ Verifies:
 3. X25519 ECDH + HKDF-SHA256 (`"DorbellAp-Pair-v1"`) Pairing Key Agreement & Provisioning Blob AEAD.
 4. Protocol Payload Sizes & Shared Wi-Fi Credential Validation (`validate_wifi_credentials`).
 5. Burn Profile Helpers, eFuse Pre-Check & SBv2 Signature Verification.
-6. Chip Targets of the Flasher (probe result, settings form, image chip check).
 """
 
 import copy
@@ -32,8 +31,6 @@ from flasher_images import (  # noqa: E402
     PANEL_CFG_FORMAT_FULL,
     burn_efuse_problems,
     burn_layout_from_partition_table,
-    check_image_chip,
-    image_target,
     make_nvs_keys_partition,
     pack_panel_cfg_blob,
     parse_partition_table,
@@ -41,7 +38,6 @@ from flasher_images import (  # noqa: E402
     verify_burn_image_signatures,
     verify_sbv2_signed_blob,
 )
-from flasher_targets import TARGETS, choose_target, target_for_chip_name  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # 1. NVS Blob Layout & Write-Ahead Counter Tests
@@ -401,46 +397,6 @@ def test_burn_helpers_and_sbv2_verification() -> None:
     verify_burn_image_signatures(bytes(merged), info_without_sizes)
 
 
-# ---------------------------------------------------------------------------
-# 6. Chip Targets of the Flasher
-# ---------------------------------------------------------------------------
-
-
-def _raises_value_error(data: bytes, app_off: int, target: str) -> bool:
-    try:
-        check_image_chip(data, app_off, target)
-    except ValueError:
-        return True
-    return False
-
-
-def test_flasher_targets() -> None:
-    # Probe result -> build target
-    assert target_for_chip_name("ESP32") == "esp32"
-    assert target_for_chip_name("ESP32-C3") == "esp32c3"
-    assert target_for_chip_name("ESP32-S3") is None
-    # Detect result -> settings form
-    assert choose_target([], "esp32") == "esp32"
-    assert choose_target(["esp32c3"], "esp32") == "esp32c3"
-    assert choose_target(["esp32c3", "esp32"], "esp32") == "esp32"
-    # Builds without "chip" are classic ESP32 builds
-    assert image_target({}) == "esp32"
-
-    # An image is accepted only for the chip in both its bootloader and its app header
-    app_off = 0x10000
-    for key, chip in TARGETS.items():
-        img = bytearray(b"\xff" * (app_off + 0x100))
-        for off in (chip.bootloader_offset, app_off):
-            img[off] = 0xE9
-            struct.pack_into("<H", img, off + 12, chip.image_chip_id)
-        check_image_chip(bytes(img), app_off, key)
-        for other in TARGETS:
-            assert other == key or _raises_value_error(bytes(img), app_off, other)
-        struct.pack_into("<H", img, app_off + 12, 0x7FFF)
-        assert _raises_value_error(bytes(img), app_off, key)
-    assert _raises_value_error(b"\xff" * 0x20000, app_off, "esp32s3")
-
-
 if __name__ == "__main__":
     test_nvs_blob_layouts_and_write_ahead()
     test_wire_framing_and_ccm_aead()
@@ -448,6 +404,5 @@ if __name__ == "__main__":
     test_payload_sizes()
     test_wifi_credential_validation()
     test_burn_helpers_and_sbv2_verification()
-    test_flasher_targets()
-    print("ALL 7 HOST VERIFICATION SUITES (NVS, AEAD, X25519/HKDF, PAYLOADS, WIFI CREDS, BURN, TARGETS) PASSED.")
+    print("ALL 6 HOST VERIFICATION SUITES (NVS, AEAD, X25519/HKDF, PAYLOADS, WIFI CREDS, BURN) PASSED.")
     sys.exit(0)

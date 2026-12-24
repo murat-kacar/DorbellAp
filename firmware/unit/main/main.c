@@ -12,7 +12,6 @@
 #include "esp_timer.h"
 #include "esp_random.h"
 #include "esp_task_wdt.h"
-#include "doorbell_power.h"
 #include "doorbell_twdt.h"
 #include "esp_log.h"
 #include "mbedtls/platform_util.h"
@@ -727,9 +726,6 @@ void app_main(void)
 
     /* 5. Buttons initialization */
     ESP_ERROR_CHECK(unit_buttons_init());
-
-    /* Relay, LED and buttons are ready for light sleep */
-    ESP_ERROR_CHECK(doorbell_power_start());
 
     /* 6. Register esp_timer and FreeRTOS timer pipeline health handles with TWDT */
     ESP_ERROR_CHECK(doorbell_twdt_register_timer_pipelines("unit_esp_timer", "unit_rtos_timer"));

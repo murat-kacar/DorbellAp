@@ -24,8 +24,6 @@ from flasher_env import IDF_VENV_PYTHON
 from flasher_images import (
     burn_efuse_problems,
     burn_layout_from_partition_table,
-    check_image_chip,
-    image_target,
     make_nvs_keys_partition,
     parse_partition_table,
     production_layout_from_partition_table,
@@ -33,7 +31,6 @@ from flasher_images import (
     verify_burn_image_signatures,
     write_panel_nvs_csv,
 )
-from flasher_targets import TARGETS, choose_target, target_for_chip_name
 from flasher_widgets import DeviceCard
 
 # First-boot log lines of a Burn device (bootloader_support / esp_app_format, ESP-IDF v6.1)
@@ -61,7 +58,7 @@ try:
         mac_s = ":".join(f"{b:02x}" for b in mac) if mac else "unknown"
         sb = "on" if esp.get_secure_boot_enabled() else "off"
         fe = "on" if esp.get_flash_encryption_enabled() else "off"
-        print(f"PROBE_INFO|{esp.CHIP_NAME}|{desc}|{mac_s}|{sb}|{fe}", flush=True)
+        print(f"PROBE_INFO|{desc}|{mac_s}|{sb}|{fe}", flush=True)
         try:
             esp.hard_reset()
         except Exception as exc:
@@ -164,7 +161,6 @@ class DeviceMixin:
         for card in cards:
             port = card.port
             locked = False
-            chip_name: str | None = None
             self.log(f"[{port}] Probing ESP32 via esptool...\n")
             try:
                 proc = subprocess.run(
@@ -177,30 +173,25 @@ class DeviceMixin:
                     creationflags=creationflags,
                 )
                 out = (proc.stdout or "") + (proc.stderr or "")
-                probe_m = re.search(r"^PROBE_INFO\|([^|]+)\|([^|]+)\|([^|]+)\|([^|]+)\|([^\r\n]+)", out, re.M)
+                probe_m = re.search(r"^PROBE_INFO\|([^|]+)\|([^|]+)\|([^|]+)\|([^\r\n]+)", out, re.M)
                 locked_m = re.search(r"^PROBE_LOCKED\|([^\r\n]+)", out, re.M)
                 err_m = re.search(r"^PROBE_ERROR\|([^\r\n]+)", out, re.M)
                 warn_m = re.search(r"^PROBE_WARN\|([^\r\n]+)", out, re.M)
 
                 if probe_m:
-                    chip_name, chip_str, mac_str, sb_str, fe_str = (g.strip() for g in probe_m.groups())
+                    chip_str, mac_str, sb_str, fe_str = (g.strip() for g in probe_m.groups())
                     info_line = f"{chip_str} | MAC {mac_str.lower()} | secure boot {sb_str} | flash encryption {fe_str}"
                     self.log(f"[{port}] {info_line}\n")
                     if warn_m:
                         self.log(f"[{port}] Warning: {warn_m.group(1)}\n")
                     chip_text, status, color = info_line, "Detect done", "#1b7e2b"
                     locked = sb_str == "on" and fe_str == "on"
-                    if target_for_chip_name(chip_name) is None:
-                        supported = ", ".join(t.chip_name for t in TARGETS.values())
-                        self.log(f"[{port}] No firmware for this chip (supported: {supported}).\n")
-                        status, color = "Unsupported chip", "#b33a3a"
                 elif locked_m:
                     proj = locked_m.group(1).strip()
                     info_line = f"ESP32 ({proj}) | secure boot on | flash encryption on | UART download disabled"
                     self.log(f"[{port}] {info_line}\n")
                     chip_text, status, color = info_line, "Detect done (locked)", "#1b7e2b"
                     locked = True
-                    chip_name = "ESP32"  # only the classic ESP32 has a Burn profile
                 elif err_m and _PROBE_NO_CHIP_RE.search(err_m.group(1)):
                     self.log(f"[{port}] No ESP32 bootloader response: {err_m.group(1)}\n")
                     chip_text = "No ESP32 response (check USB cable or hold BOOT)"
@@ -217,14 +208,8 @@ class DeviceMixin:
                 chip_text, status, color = f"Probe failed: {exc}", "Probe error", "#b33a3a"
 
             def _done(
-                c: DeviceCard = card,
-                t: str = chip_text,
-                s: str = status,
-                col: str = color,
-                is_locked: bool = locked,
-                name: str | None = chip_name,
+                c: DeviceCard = card, t: str = chip_text, s: str = status, col: str = color, is_locked: bool = locked
             ) -> None:
-                c.set_chip(name)
                 c.chip_info_var.set(t)
                 c.set_status(s, col, 0.0)
                 if is_locked:
@@ -235,15 +220,6 @@ class DeviceMixin:
 
         def _finish() -> None:
             self._detecting = False
-            # Settings form, GPIO rules and build target follow the connected board
-            detected = list(dict.fromkeys(c.target for c in cards if c.target))
-            self.select_target(choose_target(detected, self.target_var.get()))
-            if len(detected) > 1:
-                labels = ", ".join(TARGETS[t].label for t in detected)
-                self.log(
-                    f"[Detect] Several board types connected ({labels}): the settings show "
-                    f"{TARGETS[self.target_var.get()].label}; change it under '1. Board and profile'.\n"
-                )
             self.update_detect_button_state()
 
         self.post_ui(_finish)
@@ -272,15 +248,12 @@ class DeviceMixin:
                 flash_settings = info["flash_settings"]
                 layout = production_layout_from_partition_table(parse_partition_table(raw[pt_off : pt_off + 0xC00]))
                 nvs_off, app_off = layout["nvs_offset"], layout["app_offset"]
-                target = image_target(info)
-                check_image_chip(raw, app_off, target)
-                if nvs_off >= app_off:
-                    raise ValueError("the nvs partition must be below the factory app")
-                boot_off = TARGETS[target].bootloader_offset
+                if raw[0x1000] != 0xE9 or len(raw) <= app_off or raw[app_off] != 0xE9 or nvs_off >= app_off:
+                    raise ValueError("image does not contain a bootloader at 0x1000 and an app at the factory offset")
                 boot_file, app_file = tmp / "boot_and_pt.bin", tmp / "app.bin"
-                boot_file.write_bytes(raw[boot_off : pt_off + 0x1000])  # bootloader + partition table
+                boot_file.write_bytes(raw[0x1000 : pt_off + 0x1000])  # bootloader + partition table
                 app_file.write_bytes(raw[app_off:])
-                images: list[tuple[int, Path]] = [(boot_off, boot_file), (app_off, app_file)]
+                images: list[tuple[int, Path]] = [(0x1000, boot_file), (app_off, app_file)]
 
                 if panel_fields is not None:
                     csv_path, nvs_file = tmp / "nvs.csv", tmp / "panel_nvs.bin"
@@ -308,7 +281,7 @@ class DeviceMixin:
                     "-m",
                     "esptool",
                     "--chip",
-                    target,  # esptool refuses to touch a different chip
+                    "esp32",
                     "-p",
                     port,
                     "-b",
@@ -594,8 +567,7 @@ class DeviceMixin:
         try:
             with serial.Serial(port, baudrate=115200, timeout=0.15) as ser:
                 ser.reset_input_buffer()
-                # A panel in light sleep loses the bytes that wake it (about 1 ms): send blank lines first
-                ser.write(b"\r\n" * 32 + b"doorbell_status\r\n")
+                ser.write(b"\r\ndoorbell_status\r\n")
                 deadline = time.monotonic() + 1.5
                 collected = bytearray()
                 while time.monotonic() < deadline:

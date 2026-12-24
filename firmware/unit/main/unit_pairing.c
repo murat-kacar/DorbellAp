@@ -24,10 +24,7 @@ static doorbell_x25519_ctx_t s_keypair = {0};
 
 void unit_pairing_pregenerate_key(void)
 {
-    if (doorbell_net_radio_hold() == ESP_OK) {
-        doorbell_x25519_generate(&s_keypair);
-        doorbell_net_radio_release();
-    }
+    doorbell_x25519_generate(&s_keypair);
 }
 
 /* Phase 1 on the open SoftAP: PAIR_HELLO until a PAIR_CHALLENGE decrypts, then PAIR_CONFIRM */
@@ -174,10 +171,7 @@ bool unit_pairing_run(int udp_sock, unit_pairing_result_t *out)
     doorbell_pair_challenge_t challenge = {0};
     char pair_ssid[33] = {0};
 
-    /* Radio awake for the whole pairing: RNG entropy, and no modem sleep delay in the short pairing windows */
-    bool radio_held = doorbell_net_radio_hold() == ESP_OK;
-    bool ok = radio_held &&
-              (s_keypair.initialized || doorbell_x25519_generate(&s_keypair) == ESP_OK) &&
+    bool ok = (s_keypair.initialized || doorbell_x25519_generate(&s_keypair) == ESP_OK) &&
               doorbell_net_get_sta_mac(unit_mac) == ESP_OK &&
               doorbell_crypto_random(unit_nonce, sizeof(unit_nonce)) == ESP_OK;
     if (ok) {
@@ -196,9 +190,6 @@ bool unit_pairing_run(int udp_sock, unit_pairing_result_t *out)
         ok = pair_complete_on_lan(udp_sock, unit_mac, out);
     }
     doorbell_x25519_free(&s_keypair);
-    if (radio_held) {
-        doorbell_net_radio_release();
-    }
     if (!ok) {
         mbedtls_platform_zeroize(out, sizeof(*out));
     }

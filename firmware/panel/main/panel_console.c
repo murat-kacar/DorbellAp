@@ -2,19 +2,14 @@
 #include <stdio.h>
 #include <string.h>
 #include "esp_console.h"
-#include "doorbell_power.h"
 #include "linenoise/linenoise.h"
 #include "esp_check.h"
-#include "esp_sleep.h"
-#include "driver/uart_wakeup.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "mbedtls/platform_util.h"
 
 static const char *TAG = "panel_console";
-
-#define CONSOLE_AWAKE_S 600
 
 static int cmd_doorbell_status(int argc, char **argv)
 {
@@ -133,16 +128,10 @@ esp_err_t panel_console_init(void)
     repl_config.prompt = "panel> ";
     repl_config.max_cmdline_length = 256;
 
-#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
-    /* Boards whose USB connector is the chip's own USB port (ESP32-C3 Super Mini, sdkconfig.defaults.esp32c3) */
-    esp_console_dev_usb_serial_jtag_config_t hw_config = ESP_CONSOLE_DEV_USB_SERIAL_JTAG_CONFIG_DEFAULT();
-    esp_err_t err = esp_console_new_repl_usb_serial_jtag(&hw_config, &repl_config, &repl);
-#else
     esp_console_dev_uart_config_t hw_config = ESP_CONSOLE_DEV_UART_CONFIG_DEFAULT();
     esp_err_t err = esp_console_new_repl_uart(&hw_config, &repl_config, &repl);
-#endif
     if (err != ESP_OK) {
-        ESP_LOGW(TAG, "Console REPL init skipped: %s", esp_err_to_name(err));
+        ESP_LOGW(TAG, "Console UART REPL init skipped: %s", esp_err_to_name(err));
         return err;
     }
 
@@ -161,20 +150,6 @@ esp_err_t panel_console_init(void)
         .func = &cmd_doorbell_wifi,
     };
     ESP_RETURN_ON_ERROR(esp_console_cmd_register(&wifi_cmd), TAG, "register doorbell_wifi");
-
-#if !CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG && CONFIG_DOORBELL_LIGHT_SLEEP
-    /* UART input wakes the chip, but the bytes that arrive until it runs again are lost, so typing works only while it
-     * stays awake; a tool can send blank lines first (flasher Scan). The USB console needs no window:
-     * CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION keeps the chip awake while a computer is connected. */
-    const uart_wakeup_cfg_t wakeup_cfg = {
-        .wakeup_mode = UART_WK_MODE_ACTIVE_THRESH,
-        .rx_edge_threshold = 3,
-    };
-    ESP_RETURN_ON_ERROR(uart_wakeup_setup(CONFIG_ESP_CONSOLE_UART_NUM, &wakeup_cfg), TAG, "UART wake-up setup");
-    ESP_RETURN_ON_ERROR(esp_sleep_enable_uart_wakeup(CONFIG_ESP_CONSOLE_UART_NUM), TAG, "UART wake-up");
-    ESP_RETURN_ON_ERROR(doorbell_power_stay_awake(CONSOLE_AWAKE_S), TAG, "console awake window");
-    ESP_LOGI(TAG, "Console input is accepted for %d min after a restart", CONSOLE_AWAKE_S / 60);
-#endif
 
     return esp_console_start_repl(repl);
 }

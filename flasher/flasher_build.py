@@ -15,14 +15,15 @@ import threading
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import messagebox
 from typing import Any
 
 from flasher_config import (
+    APARTMENT_PARAMS,
     BUILDS_DIR,
-    FW_DIRS,
-    PARAMS,
+    PANEL_FW_DIR,
+    PANEL_PARAMS,
     SDKCONFIG_DEFAULTS_PATH,
+    UNIT_FW_DIR,
     ParamSpec,
     escape_quoted,
 )
@@ -37,7 +38,6 @@ from flasher_images import (
     read_sdkconfig_overlay,
     sign_and_merge_burn_image,
 )
-from flasher_targets import DEFAULT_TARGET, TARGETS
 
 # ninja step line printed by idf.py build: "[123/1073] Building C object ..."
 _NINJA_PROGRESS_RE = re.compile(r"^\[(\d+)/(\d+)\]")
@@ -53,20 +53,16 @@ class BuildMixin:
         if self._building:
             return
         role = self.build_role_var.get()
-        target = self.target_var.get()
         validated = self._validate_config(role)
         if validated is None:
             return
 
         profile = self.profile_var.get()
-        if profile == "burn" and not TARGETS[target].burn_supported:
-            messagebox.showerror("Burn Not Available", f"The Burn profile does not support {TARGETS[target].label}.")
-            return
         self._building = True
         self.btn_build.configure(state=tk.DISABLED)
         threading.Thread(
             target=self._worker_build_firmware,
-            args=(role, validated, profile, target),
+            args=(role, validated, profile),
             daemon=True,
         ).start()
 
@@ -173,18 +169,15 @@ class BuildMixin:
         env["PATH"] = os.pathsep.join([tool_paths, str(IDF_VENV_PYTHON.parent), env.get("PATH", "")])
         return env
 
-    def _worker_build_firmware(
-        self, role: str, values: dict[str, Any], profile: str = "prod", target: str = DEFAULT_TARGET
-    ) -> None:
+    def _worker_build_firmware(self, role: str, values: dict[str, Any], profile: str = "prod") -> None:
         is_panel = role == "panel"
-        fw_dir = FW_DIRS[role]
-        specs = PARAMS[target, role]
-        chip = TARGETS[target]
+        fw_dir = PANEL_FW_DIR if is_panel else UNIT_FW_DIR
+        specs = PANEL_PARAMS if is_panel else APARTMENT_PARAMS
         prefix = "panel" if is_panel else "apartment"
         burn = profile == "burn"
 
         profile_name = {"prod": "Production (-Os)", "burn": "Burn (-Os, Secure Boot v2 + encryption)"}[profile]
-        self.log(f"\n=== Building {prefix} firmware for {chip.label} - {profile_name} ===\n")
+        self.log(f"\n=== Building {prefix} firmware - {profile_name} ===\n")
         python_exe = str(IDF_VENV_PYTHON if IDF_VENV_PYTHON.is_file() else sys.executable)
         succeeded = False
         progress = {"pct": 0.0, "total": 0}
@@ -218,17 +211,14 @@ class BuildMixin:
             # is never touched. kconfgen applies defaults only to options missing from an existing sdkconfig, so the
             # sdkconfig is regenerated whenever a layer changed; with unchanged layers it is kept and the build stays
             # incremental.
-            build_dir = fw_dir / ("build_burn" if burn else chip.build_dir)
+            build_dir = fw_dir / ("build_burn" if burn else "build")
             build_dir.mkdir(exist_ok=True)
             gui_defaults = build_dir / FLASHER_DEFAULTS_NAME
             self._write_flasher_defaults(gui_defaults, specs, values)
             sdkconfig = build_dir / "sdkconfig"
             layers = [SDKCONFIG_DEFAULTS_PATH, gui_defaults] + ([BURN_OVERLAY_PATH] if burn else [])
-            # ESP-IDF itself loads <defaults file>.<target> after each layer that has one
-            target_defaults = SDKCONFIG_DEFAULTS_PATH.with_name(f"{SDKCONFIG_DEFAULTS_PATH.name}.{target}")
-            hashed = layers + ([target_defaults] if target_defaults.is_file() else [])
             digest = hashlib.sha256(
-                b"".join(p.as_posix().encode() + b"\0" + p.read_bytes() for p in hashed)
+                b"".join(p.as_posix().encode() + b"\0" + p.read_bytes() for p in layers)
             ).hexdigest()
             stamp = build_dir / (FLASHER_DEFAULTS_NAME + ".sha256")
             if not sdkconfig.is_file() or not stamp.is_file() or stamp.read_text(encoding="utf-8").strip() != digest:
@@ -240,8 +230,6 @@ class BuildMixin:
                 str(idf_py),
                 "-B",
                 str(build_dir),
-                "-D",
-                f"IDF_TARGET={target}",
                 "-D",
                 f"SDKCONFIG={sdkconfig.as_posix()}",
                 "-D",
@@ -263,8 +251,7 @@ class BuildMixin:
             BUILDS_DIR.mkdir(parents=True, exist_ok=True)
             ts = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
             suffix = {"prod": "_prod", "burn": "_burn"}[profile]
-            chip_tag = "" if target == DEFAULT_TARGET else f"_{target}"
-            out_name = f"{prefix}{chip_tag}_{ts}{suffix}.bin"
+            out_name = f"{prefix}_{ts}{suffix}.bin"
             out_path = BUILDS_DIR / out_name
 
             def run(cmd: list[str]) -> int:
@@ -298,7 +285,7 @@ class BuildMixin:
             else:
                 flash = read_flasher_args(build_dir)
                 images = [flash["bootloader"], flash["partition_table"], flash["app"]]
-                rc = run(merge_bin_cmd(python_exe, out_path, flash["flash_settings"], images, target))
+                rc = run(merge_bin_cmd(python_exe, out_path, flash["flash_settings"], images))
                 if rc != 0 or not out_path.is_file():
                     self.log("[Build] ERROR: esptool merge-bin failed.\n")
                     return
@@ -309,7 +296,6 @@ class BuildMixin:
                     "flash_settings": flash["flash_settings"],
                 }
 
-            info["chip"] = target
             if is_panel:
                 info["admin_code_len"] = values["DOORBELL_PANEL_ADMIN_CODE_LEN"]
                 info["user_code_len"] = values["DOORBELL_PANEL_USER_CODE_LEN"]

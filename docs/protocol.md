@@ -17,8 +17,8 @@ All cryptographic operations MUST use the standard **PSA Crypto API** (`#include
    - ESP-IDF v6.1 calls `psa_crypto_init()` automatically during startup (`mbedtls/port/esp_psa_crypto_init.c`) and,
      with `MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG`, every `psa_generate_random()` call reads the hardware RNG directly.
    - Firmware must NOT call `psa_crypto_init()` directly (only the `linux` host unit test does via
-     `doorbell_crypto_init()`); instead, keep the radio awake (`doorbell_net_radio_hold()`; modem sleep
-     switches the RF off) whenever X25519 keys, AES keys, or nonces are generated.
+     `doorbell_crypto_init()`); instead, keep the radio active (`esp_wifi_start()`) whenever X25519 keys, AES keys, or
+     nonces are generated.
    - Never generate X25519 keys, AES keys, or nonces while Wi-Fi/RF is off and hardware RNG is unseeded.
 2. **Pairing Key Agreement (`X25519` + `HKDF-SHA256`):**
    - Key type: `PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_MONTGOMERY)` with 255 bits (`psa_generate_key`).

@@ -2,36 +2,26 @@
 # components/doorbell_common/Kconfig.projbuild; the flasher builds its form from both files.
 menu "Doorbell apartment module"
 
-    # Per-target pins: classic ESP32 board, and the ESP32-C3 Super Mini (GPIO 0-10, 20, 21 on its headers; 2, 8, 9 are
-    # strapping pins, 21 prints the ROM boot log, 18/19 are the USB port)
-    menu "GPIO"
+    menu "GPIO (Classic ESP32)"
 
         config DOORBELL_UNIT_GPIO_BELL_RELAY
             int "Bell relay GPIO"
-            range 0 21 if IDF_TARGET_ESP32C3
             range 0 33
-            default 10 if IDF_TARGET_ESP32C3
             default 4
         config DOORBELL_UNIT_BELL_RELAY_ACTIVE_HIGH
             bool "Bell relay is driven HIGH to ring"
             default y
         config DOORBELL_UNIT_GPIO_DOOR_BTN
             int "Door-open button GPIO"
-            range 0 21 if IDF_TARGET_ESP32C3
             range 0 39
-            default 5 if IDF_TARGET_ESP32C3
             default 23
         config DOORBELL_UNIT_GPIO_PAIR_BTN
             int "Hidden pairing button GPIO"
-            range 0 21 if IDF_TARGET_ESP32C3
             range 0 39
-            default 6 if IDF_TARGET_ESP32C3
             default 18
         config DOORBELL_UNIT_GPIO_RESET_BTN
             int "Hidden reset button GPIO"
-            range 0 21 if IDF_TARGET_ESP32C3
             range 0 39
-            default 7 if IDF_TARGET_ESP32C3
             default 19
         config DOORBELL_UNIT_BTNS_ACTIVE_LOW
             bool "Buttons pull the GPIO LOW when pressed"
@@ -41,9 +31,7 @@ menu "Doorbell apartment module"
             default y
         config DOORBELL_UNIT_GPIO_STATUS_LED
             int "Status LED GPIO"
-            range 0 21 if IDF_TARGET_ESP32C3
             range 0 33
-            default 8 if IDF_TARGET_ESP32C3
             default 2
 
     endmenu

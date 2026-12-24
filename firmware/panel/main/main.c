@@ -14,7 +14,6 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_task_wdt.h"
-#include "doorbell_power.h"
 #include "doorbell_twdt.h"
 #include "esp_rom_crc.h"
 #include "esp_attr.h"
@@ -376,14 +375,7 @@ static bool handle_open_door_locked(int lan_sock, panel_apt_slot_t *slot, const 
     if (!challenge_verified) {
         /* 64-bit challenge valid for 2000 ms; the door stays locked until it is echoed */
         uint64_t chal = 0;
-        bool chal_ok = false;
-        if (doorbell_net_radio_hold() == ESP_OK) {
-            chal_ok = doorbell_crypto_random((uint8_t *)&chal, sizeof(chal)) == ESP_OK;
-            doorbell_net_radio_release();
-        }
-        if (!chal_ok) {
-            return false; /* never offer a predictable challenge */
-        }
+        doorbell_crypto_random((uint8_t *)&chal, sizeof(chal));
         if (chal == 0) {
             chal = 1;
         }
@@ -848,15 +840,13 @@ void app_main(void)
     load_panel_cfg();
     load_registrations();
 
-    /* 4. Network initialization */
+    /* 4. Network initialization; starting the radio also enables RF RNG entropy */
     ESP_ERROR_CHECK(doorbell_net_init("doorbell-panel", &on_panel_net_state, NULL));
 
-    /* Generate non-zero random 32-bit panel_boot_id with the radio on (RNG entropy) */
-    ESP_ERROR_CHECK(doorbell_net_radio_hold());
+    /* Generate non-zero random 32-bit panel_boot_id after RF entropy is available */
     do {
         ESP_ERROR_CHECK(doorbell_crypto_random((uint8_t *)&g_panel_boot_id, sizeof(g_panel_boot_id)));
     } while (g_panel_boot_id == 0);
-    doorbell_net_radio_release();
 
     if (g_panel_cfg.wifi_ssid[0] != '\0') {
         doorbell_net_connect_sta(g_panel_cfg.wifi_ssid, g_panel_cfg.wifi_pass);
@@ -869,9 +859,6 @@ void app_main(void)
 
     /* 6. Authenticated UART console initialization (best effort: the panel works without it) */
     panel_console_init();
-
-    /* Relay, LED and keypad are ready for light sleep */
-    ESP_ERROR_CHECK(doorbell_power_start());
 
     /* 7. Register esp_timer and FreeRTOS timer pipeline health handles with TWDT */
     ESP_ERROR_CHECK(doorbell_twdt_register_timer_pipelines("panel_esp_timer", "panel_rtos_timer"));

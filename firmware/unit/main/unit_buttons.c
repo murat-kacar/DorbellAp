@@ -146,7 +146,6 @@ static esp_err_t new_button(int gpio_num, button_handle_t *out)
         .gpio_num = gpio_num,
         .active_level = DOORBELL_UNIT_BTNS_ACTIVE_LOW ? 0 : 1,
         .disable_pull = !DOORBELL_UNIT_BTNS_INTERNAL_PULL,
-        .enable_power_save = true, /* no polling while released; a press wakes the chip */
     };
     return iot_button_new_gpio_device(&cfg, &gpio_cfg, out);
 }
